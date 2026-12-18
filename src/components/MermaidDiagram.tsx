@@ -1,19 +1,53 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { renderMermaid } from "@/lib/mermaid";
 import type { Theme } from "@/lib/themes";
 
 interface Props {
   code: string | null;
   theme: Theme;
+  /** Blueprint theme only: draw the diagram's lines in on entry. */
+  animate?: boolean;
 }
 
-export default function MermaidDiagram({ code, theme }: Props) {
+/** Strokes draw in with stroke-dashoffset; fills and labels fade in after. */
+function drawIn(container: HTMLElement) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const shapes = container.querySelectorAll<SVGGeometryElement>(
+    "svg path, svg line, svg polyline, svg polygon, svg rect, svg circle, svg ellipse",
+  );
+  shapes.forEach((el) => {
+    try {
+      const len = el.getTotalLength();
+      if (!isFinite(len) || len <= 0) return;
+      const hasFill = getComputedStyle(el).fill !== "none";
+      el.style.strokeDasharray = `${len}`;
+      el.style.strokeDashoffset = `${len}`;
+      if (hasFill) el.style.fillOpacity = "0";
+      // Force a style flush so the transition starts from the hidden state.
+      void el.getBoundingClientRect();
+      el.style.transition = `stroke-dashoffset 1.3s ease, fill-opacity 0.8s ease 0.7s`;
+      el.style.strokeDashoffset = "0";
+      if (hasFill) el.style.fillOpacity = "1";
+    } catch {
+      // Some shapes cannot report a length; they simply appear.
+    }
+  });
+  container.querySelectorAll<SVGElement>("svg text").forEach((t) => {
+    t.style.opacity = "0";
+    void t.getBoundingClientRect();
+    t.style.transition = "opacity 0.6s ease 0.9s";
+    t.style.opacity = "1";
+  });
+}
+
+export default function MermaidDiagram({ code, theme, animate = false }: Props) {
   const key = `${theme.id}\n${code ?? ""}`;
   const [result, setResult] = useState<{ key: string; svg: string | null } | null>(
     null,
   );
+  const holder = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!code) return;
@@ -30,21 +64,24 @@ export default function MermaidDiagram({ code, theme }: Props) {
     };
   }, [code, theme, key]);
 
-  const state =
-    !code || (result?.key === key && result.svg === null)
-      ? ({ status: "error" } as const)
-      : result?.key === key && result.svg
-        ? ({ status: "ready", svg: result.svg } as const)
-        : ({ status: "loading" } as const);
+  const ready = result?.key === key && result.svg ? result.svg : null;
 
-  if (state.status === "error") {
+  useEffect(() => {
+    if (ready && animate && theme.fx === "blueprint" && holder.current) {
+      drawIn(holder.current);
+    }
+  }, [ready, animate, theme.fx]);
+
+  const failed = !code || (result?.key === key && result.svg === null);
+
+  if (failed) {
     return (
       <div
         className="flex h-full w-full flex-col items-center justify-center gap-[1cqw] rounded-[1cqw] border border-dashed p-[2cqw] text-center"
         style={{ borderColor: `#${theme.colors.border}`, color: `#${theme.colors.muted}` }}
       >
         <p style={{ fontSize: "1.8cqw" }}>
-          This diagram could not be drawn. Regenerate the deck to try again.
+          This diagram is taking a rest. Regenerate the deck for a fresh one. 🔄
         </p>
         {code && (
           <pre
@@ -58,10 +95,10 @@ export default function MermaidDiagram({ code, theme }: Props) {
     );
   }
 
-  if (state.status === "loading") {
+  if (!ready) {
     return (
       <div
-        className="h-full w-full animate-pulse rounded-[1cqw]"
+        className="rp-shimmer h-full w-full rounded-[1cqw]"
         style={{ background: `#${theme.colors.surface}` }}
         aria-label="Drawing diagram"
       />
@@ -70,11 +107,12 @@ export default function MermaidDiagram({ code, theme }: Props) {
 
   return (
     <div
+      ref={holder}
       className="flex h-full w-full items-center justify-center [&>svg]:h-auto [&>svg]:max-h-full [&>svg]:w-auto [&>svg]:max-w-full"
       role="img"
       aria-label="Diagram"
       // The SVG comes from mermaid with securityLevel "strict".
-      dangerouslySetInnerHTML={{ __html: state.svg }}
+      dangerouslySetInnerHTML={{ __html: ready }}
     />
   );
 }

@@ -109,7 +109,7 @@ export async function exportPptx(deck: Deck, theme: Theme): Promise<void> {
             h,
           });
         } catch {
-          slide.addText("Diagram could not be drawn.", {
+          slide.addText("Diagram not included in this export.", {
             x: 5.8, y: 1.8, w: 6.8, h: 4.9, align: "center", valign: "middle",
             fontFace: theme.bodyFont, fontSize: 14, color: c.muted,
           });

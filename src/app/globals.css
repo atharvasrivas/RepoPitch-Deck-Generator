@@ -75,3 +75,128 @@ body {
     page-break-after: auto;
   }
 }
+
+/* ---- Motion system -------------------------------------------------- */
+@keyframes rp-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rp-slide-next {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rp-slide-prev {
+  from { opacity: 0; transform: translateX(-28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rp-shimmer {
+  100% { transform: translateX(100%); }
+}
+
+.rp-fade-up { animation: rp-fade-up 0.4s ease both; }
+.rp-dir-next { animation: rp-slide-next 0.35s ease both; }
+.rp-dir-prev { animation: rp-slide-prev 0.35s ease both; }
+
+.rp-stagger > * {
+  opacity: 0;
+  animation: rp-fade-up 0.5s ease forwards;
+  animation-delay: calc(var(--i, 0) * 90ms + 120ms);
+}
+
+.rp-shimmer { position: relative; overflow: hidden; }
+.rp-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: rp-shimmer 1.4s infinite;
+}
+
+.rp-bar { position: relative; overflow: hidden; }
+.rp-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  animation: rp-shimmer 1.6s infinite;
+}
+
+.rp-lift {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.rp-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .rp-lift:hover { transform: none; }
+}
+
+/* PDF output stays crisp and static. */
+@media print {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .rp-stagger > * { opacity: 1 !important; }
+}
+
+/* ---- Theme effects (cards inside slides) ---------------------------- */
+.fx-aurora .rp-card {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 1cqw;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.fx-aurora .rp-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    260px circle at var(--x, 50%) var(--y, 50%),
+    rgba(129, 140, 248, 0.28),
+    rgba(34, 211, 238, 0.1) 45%,
+    transparent 70%
+  );
+}
+.fx-aurora:hover .rp-card::before { opacity: 1; }
+
+.fx-bento .rp-card {
+  background: #fff !important;
+  border: max(2px, 0.25cqw) solid #18181b !important;
+  border-radius: 1cqw;
+  box-shadow: max(4px, 0.4cqw) max(4px, 0.4cqw) 0 #18181b;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.fx-bento li.rp-card:nth-child(3n + 1) { background: #d1fae5 !important; }
+.fx-bento li.rp-card:nth-child(3n + 2) { background: #ede9fe !important; }
+.fx-bento .rp-card:hover {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 #18181b;
+}
+.fx-bento .rp-card:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 #18181b;
+}
+@media print {
+  .fx-aurora .rp-card::before { display: none; }
+}

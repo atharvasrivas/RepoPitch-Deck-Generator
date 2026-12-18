@@ -6,6 +6,8 @@ let mermaidPromise: Promise<MermaidApi> | null = null;
 let counter = 0;
 // Mermaid keeps global state, so renders run one at a time.
 let queue: Promise<unknown> = Promise.resolve();
+// Re-entering a slide should not re-render the same diagram.
+const cache = new Map<string, RenderedDiagram>();
 
 function load(): Promise<MermaidApi> {
   mermaidPromise ??= import("mermaid").then((m) => m.default);
@@ -32,12 +34,17 @@ export function renderMermaid(
   code: string,
   theme: Theme,
 ): Promise<RenderedDiagram> {
+  const cacheKey = `${theme.id}\n${code}`;
+  const hit = cache.get(cacheKey);
+  if (hit) return Promise.resolve(hit);
+
   const job = queue.then(async () => {
     const mermaid = await load();
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
       theme: theme.mermaid,
+      themeVariables: theme.mermaidVars,
       // Plain SVG text (no foreignObject) so the diagram can be rasterised.
       htmlLabels: false,
       flowchart: { htmlLabels: false, useMaxWidth: false },
@@ -46,7 +53,9 @@ export function renderMermaid(
     } as Parameters<MermaidApi["initialize"]>[0]);
     await mermaid.parse(code);
     const { svg } = await mermaid.render(`rp-diagram-${++counter}`, code);
-    return { svg, ...readSize(svg) };
+    const result = { svg, ...readSize(svg) };
+    cache.set(cacheKey, result);
+    return result;
   });
   queue = job.catch(() => undefined);
   return job;

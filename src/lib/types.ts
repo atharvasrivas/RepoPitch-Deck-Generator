@@ -18,6 +18,15 @@ export interface Slide {
   mermaidCode: string | null;
 }
 
+export interface Fingerprint {
+  repoUrl: string;
+  defaultBranch: string;
+  latestCommitSha: string;
+  readmeHash: string;
+  updatedAt: string;
+  generatedAt: string;
+}
+
 export interface Deck {
   title: string;
   tagline: string;
@@ -25,6 +34,7 @@ export interface Deck {
   demoUrl: string | null;
   techStack: string[];
   slides: Slide[];
+  fingerprint?: Fingerprint;
 }
 
 export const SLIDE_TYPES: SlideType[] = [

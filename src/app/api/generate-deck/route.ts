@@ -1,43 +1,23 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 import { fetchRepoData, RepoError, type RepoData } from "@/lib/github";
+import {
+  clientIp,
+  createRateLimiter,
+  DeckError,
+  describeGeminiError,
+  withModelFallback,
+} from "@/lib/gemini";
+import { cleanBullets, cleanMermaid, safeUrl, str } from "@/lib/deckUtils";
 import { SLIDE_TYPES, type Deck, type Slide } from "@/lib/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+// Generation streams progress; a long window avoids timeouts on slower models.
+export const maxDuration = 300;
 
-const PRIMARY_MODEL = "gemini-4-hydrogen";
-const FALLBACK_MODEL = "gemini-3.8-flash";
 const MAX_DESCRIPTION_CHARS = 600;
-
-// Best-effort per-IP limit. Serverless instances do not share memory, so this
-// only slows casual abuse of the public endpoint; it is not a hard guarantee.
-const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 12;
-const hits = new Map<string, number[]>();
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= MAX_PER_WINDOW) {
-    hits.set(ip, recent);
-    return true;
-  }
-  recent.push(now);
-  hits.set(ip, recent);
-  return false;
-}
-
-class DeckError extends Error {
-  status: number;
-  /** True when trying a different model could help. */
-  modelUnavailable: boolean;
-  constructor(message: string, status = 502, modelUnavailable = false) {
-    super(message);
-    this.status = status;
-    this.modelUnavailable = modelUnavailable;
-  }
-}
+const rateLimited = createRateLimiter(12);
 
 const SYSTEM_INSTRUCTION = `You turn a public GitHub repository into an 8-slide technical pitch deck.
 Rules:
@@ -131,62 +111,23 @@ README (truncated)
 ${repo.readme || "(no README found)"}`;
 }
 
-/** Removes markdown fences and surrounding junk from model-provided Mermaid. */
-function cleanMermaid(code: unknown): string | null {
-  if (typeof code !== "string") return null;
-  const cleaned = code
-    .replace(/^\s*```(?:mermaid)?\s*/i, "")
-    .replace(/\s*```\s*$/, "")
-    .trim();
-  if (!/^(flowchart|graph|sequenceDiagram|stateDiagram|classDiagram|erDiagram)\b/.test(cleaned)) {
-    return null;
-  }
-  // Sequence diagrams show quote marks literally, so drop them from aliases.
-  if (cleaned.startsWith("sequenceDiagram")) {
-    return cleaned.replace(
-      /^(\s*(?:participant|actor)\s+\S+\s+as\s+)"([^"]*)"/gm,
-      "$1$2",
-    );
-  }
-  return cleaned;
-}
-
-function str(value: unknown, max: number): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
-
-function safeUrl(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    const u = new URL(value.trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Validates and normalises the model output into a Deck, or throws. */
 function normaliseDeck(raw: unknown, repo: RepoData): Deck {
   if (!raw || typeof raw !== "object") {
-    throw new DeckError("The model returned an unreadable response.");
+    throw new DeckError("The draft came back unreadable. Trying again usually fixes this. 🔄");
   }
   const data = raw as Record<string, unknown>;
   const rawSlides = Array.isArray(data.slides) ? data.slides : [];
   if (rawSlides.length !== 8) {
     throw new DeckError(
-      `The model returned ${rawSlides.length} slides instead of 8.`,
+      `The draft came back with ${rawSlides.length} slides instead of 8. Trying again usually fixes this. 🔄`,
     );
   }
 
   const slides: Slide[] = rawSlides.map((s, i) => {
     const slide = (s ?? {}) as Record<string, unknown>;
     const type = SLIDE_TYPES[i];
-    const bullets = Array.isArray(slide.bullets)
-      ? slide.bullets
-          .filter((b): b is string => typeof b === "string" && b.trim() !== "")
-          .map((b) => b.trim().slice(0, 140))
-          .slice(0, 6)
-      : [];
+    const bullets = cleanBullets(slide.bullets);
     const wantsDiagram = type === "diagram" || type === "flow";
     return {
       slideNumber: i + 1,
@@ -210,11 +151,19 @@ function normaliseDeck(raw: unknown, repo: RepoData): Deck {
           .slice(0, 10)
       : [],
     slides,
+    fingerprint: {
+      repoUrl: repo.url,
+      defaultBranch: repo.defaultBranch,
+      latestCommitSha: repo.latestCommitSha,
+      readmeHash: createHash("sha256").update(repo.readme).digest("hex").slice(0, 16),
+      updatedAt: repo.pushedAt,
+      generatedAt: new Date().toISOString(),
+    },
   };
 }
 
 function parseJson(text: string | undefined): unknown {
-  if (!text) throw new DeckError("The model returned an empty response.");
+  if (!text) throw new DeckError("The draft came back empty. Trying again usually fixes this. 🔄");
   const stripped = text
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -222,33 +171,8 @@ function parseJson(text: string | undefined): unknown {
   try {
     return JSON.parse(stripped);
   } catch {
-    throw new DeckError("The model returned invalid JSON.");
+    throw new DeckError("The draft came back incomplete. Trying again usually fixes this. 🔄");
   }
-}
-
-function describeGeminiError(err: unknown): DeckError {
-  const message = err instanceof Error ? err.message : String(err);
-  const status =
-    typeof (err as { status?: unknown })?.status === "number"
-      ? ((err as { status: number }).status)
-      : 0;
-
-  if (status === 404 || /not found|NOT_FOUND|is not supported/i.test(message)) {
-    return new DeckError("The selected Gemini model is unavailable.", 502, true);
-  }
-  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(message)) {
-    return new DeckError(
-      "The AI service is busy or out of free quota. Try again in a minute.",
-      429,
-    );
-  }
-  if (status === 401 || status === 403 || /API key|PERMISSION_DENIED/i.test(message)) {
-    return new DeckError(
-      "The server's Gemini API key was rejected. Check GEMINI_API_KEY.",
-      500,
-    );
-  }
-  return new DeckError("The AI service failed to respond. Please try again.");
 }
 
 async function generateWithModel(
@@ -256,13 +180,14 @@ async function generateWithModel(
   model: string,
   prompt: string,
   repo: RepoData,
+  onProgress: (slidesDone: number) => void,
 ): Promise<Deck> {
   let lastError: DeckError | null = null;
 
   // One retry covers the occasional malformed or short model response.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await ai.models.generateContent({
+      const stream = await ai.models.generateContentStream({
         model,
         contents: prompt,
         config: {
@@ -272,9 +197,20 @@ async function generateWithModel(
           temperature: 0.4,
         },
       });
-      return normaliseDeck(parseJson(response.text), repo);
+      let text = "";
+      let done = 0;
+      for await (const chunk of stream) {
+        text += chunk.text ?? "";
+        // mermaidCode is the last property of each slide, so each one marks a finished slide.
+        const count = Math.min(8, (text.match(/"mermaidCode"/g) ?? []).length);
+        if (count > done) {
+          done = count;
+          onProgress(done);
+        }
+      }
+      return normaliseDeck(parseJson(text), repo);
     } catch (err) {
-      lastError = err instanceof DeckError ? err : describeGeminiError(err);
+      lastError = describeGeminiError(err);
       // Only malformed output is worth retrying on the same model.
       if (lastError.modelUnavailable || lastError.status !== 502) throw lastError;
     }
@@ -282,21 +218,26 @@ async function generateWithModel(
   throw lastError ?? new DeckError("Deck generation failed.");
 }
 
+function fail(message: string, status: number) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+/**
+ * Streams newline-delimited JSON events:
+ *   {"type":"stage","stage":"drafting"} | {"type":"progress","slides":n}
+ *   {"type":"deck","deck":{...}}        | {"type":"error","error":"...","status":n}
+ * Errors found before generation starts are plain JSON with an HTTP status.
+ */
 export async function POST(request: Request) {
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  if (rateLimited(ip)) {
-    return NextResponse.json(
-      { error: "Too many decks generated. Please try again later." },
-      { status: 429 },
-    );
+  if (rateLimited(clientIp(request))) {
+    return fail("That's a lot of decks for one hour. Please try again a little later. ⏳", 429);
   }
 
   let body: { repoUrl?: unknown; description?: unknown };
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    return fail("That request didn't look right. Please try again. 🛠️", 400);
   }
 
   const repoUrl = typeof body.repoUrl === "string" ? body.repoUrl : "";
@@ -307,41 +248,52 @@ export async function POST(request: Request) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return NextResponse.json(
-      { error: "Server is missing GEMINI_API_KEY." },
-      { status: 500 },
+    return fail(
+      "The deck engine isn't configured yet. Add GEMINI_API_KEY on the server to continue. 🛠️",
+      500,
     );
   }
 
+  let repo: RepoData;
   try {
-    const repo = await fetchRepoData(repoUrl);
-    const prompt = buildPrompt(repo, description);
-    const ai = new GoogleGenAI({ apiKey });
-
-    const configured = process.env.GEMINI_MODEL?.trim();
-    const models = [configured || PRIMARY_MODEL, FALLBACK_MODEL].filter(
-      (m, i, all) => all.indexOf(m) === i,
-    );
-
-    let failure: DeckError | null = null;
-    for (const model of models) {
-      try {
-        const deck = await generateWithModel(ai, model, prompt, repo);
-        return NextResponse.json(deck, { status: 200 });
-      } catch (err) {
-        failure = err instanceof DeckError ? err : describeGeminiError(err);
-        if (!failure.modelUnavailable) break;
-      }
-    }
-    throw failure ?? new DeckError("Deck generation failed.");
+    repo = await fetchRepoData(repoUrl);
   } catch (err) {
-    if (err instanceof RepoError || err instanceof DeckError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
-    }
-    console.error("generate-deck failed", err);
-    return NextResponse.json(
-      { error: "Something went wrong while generating the deck." },
-      { status: 500 },
-    );
+    if (err instanceof RepoError) return fail(err.message, err.status);
+    console.error("fetchRepoData failed", err);
+    return fail("Something unexpected happened while reading the repository. Please try again. 🔄", 500);
   }
+
+  const prompt = buildPrompt(repo, description);
+  const ai = new GoogleGenAI({ apiKey });
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event: Record<string, unknown>) =>
+        controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      try {
+        send({ type: "stage", stage: "drafting" });
+        const deck = await withModelFallback((model) =>
+          generateWithModel(ai, model, prompt, repo, (slides) =>
+            send({ type: "progress", slides }),
+          ),
+        );
+        send({ type: "deck", deck });
+      } catch (err) {
+        const e = describeGeminiError(err);
+        if (e.status >= 500 && e.status !== 502) console.error("generate-deck failed", err);
+        send({ type: "error", error: e.message, status: e.status });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }

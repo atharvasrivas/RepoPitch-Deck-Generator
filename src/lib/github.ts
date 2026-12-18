@@ -27,6 +27,8 @@ export interface RepoData extends RepoRef {
   /** Filtered file paths (max 3 levels deep). Directories end with "/". */
   tree: string[];
   readme: string;
+  latestCommitSha: string;
+  pushedAt: string;
   manifests: { path: string; content: string }[];
 }
 
@@ -96,7 +98,7 @@ const MANIFEST_PRIORITY = [
 export function parseRepoUrl(input: string): RepoRef {
   const raw = (input ?? "").trim();
   if (!raw) {
-    throw new RepoError("Enter a GitHub repository URL.");
+    throw new RepoError("Paste a GitHub repository link to get started. ℹ️");
   }
 
   let url: URL;
@@ -104,7 +106,7 @@ export function parseRepoUrl(input: string): RepoRef {
     url = new URL(raw);
   } catch {
     throw new RepoError(
-      "That does not look like a URL. Use https://github.com/owner/repo.",
+      "That doesn't look like a link yet. Try https://github.com/owner/repo. ℹ️",
     );
   }
 
@@ -114,7 +116,7 @@ export function parseRepoUrl(input: string): RepoRef {
     (host !== "github.com" && host !== "www.github.com")
   ) {
     throw new RepoError(
-      "Only public https://github.com/owner/repo links are supported.",
+      "RepoPitch works with public GitHub links, like https://github.com/owner/repo. ℹ️",
     );
   }
 
@@ -128,7 +130,7 @@ export function parseRepoUrl(input: string): RepoRef {
     !/^[A-Za-z0-9._-]{1,100}$/.test(repo)
   ) {
     throw new RepoError(
-      "Could not find an owner and repository name. Use https://github.com/owner/repo.",
+      "We couldn't find an owner and repository name. Try https://github.com/owner/repo. ℹ️",
     );
   }
 
@@ -160,7 +162,7 @@ async function gh(
     });
   } catch {
     throw new RepoError(
-      "Could not reach GitHub. Check your connection and try again.",
+      "GitHub is taking a little longer than usual to respond. Please try again in a moment. ⏳",
       502,
     );
   }
@@ -173,7 +175,7 @@ async function gh(
       res.headers.has("retry-after"))
   ) {
     throw new RepoError(
-      "GitHub rate limit reached. Try again in a few minutes, or add a GITHUB_TOKEN to raise the limit.",
+      "GitHub needs a short breather. Try again in a few minutes, or add a GITHUB_TOKEN to raise the limit. ⏳",
       429,
     );
   }
@@ -182,14 +184,17 @@ async function gh(
 
   if (res.status === 404) {
     throw new RepoError(
-      "Repository not found. It may be private, renamed, or the URL has a typo.",
+      "This repository appears to be private right now. Try a public link or check access settings. ℹ️",
       404,
     );
   }
   if (res.status === 403) {
-    throw new RepoError("GitHub refused access to this repository.", 403);
+    throw new RepoError(
+      "This repository appears to be private right now. Try a public link or check access settings. ℹ️",
+      403,
+    );
   }
-  throw new RepoError(`GitHub returned an unexpected error (${res.status}).`, 502);
+  throw new RepoError(`GitHub returned an unexpected response (${res.status}). Please try again shortly. 🔄`, 502);
 }
 
 function filterTree(paths: { path: string; type: string }[]): string[] {
@@ -222,12 +227,15 @@ export async function fetchRepoData(repoUrl: string): Promise<RepoData> {
   const meta = await metaRes!.json();
 
   if (meta.private) {
-    throw new RepoError("Only public repositories are supported.", 403);
+    throw new RepoError(
+      "This repository appears to be private right now. Try a public link or check access settings. ℹ️",
+      403,
+    );
   }
 
   const branch: string = meta.default_branch ?? "main";
 
-  const [treeRes, readmeRes] = await Promise.all([
+  const [treeRes, readmeRes, shaRes] = await Promise.all([
     gh(
       `/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
       undefined,
@@ -236,7 +244,13 @@ export async function fetchRepoData(repoUrl: string): Promise<RepoData> {
     gh(`/repos/${owner}/${repo}/readme`, "application/vnd.github.raw+json", {
       optional: true,
     }),
+    gh(
+      `/repos/${owner}/${repo}/commits/${encodeURIComponent(branch)}`,
+      "application/vnd.github.sha",
+      { optional: true },
+    ),
   ]);
+  const latestCommitSha = shaRes ? (await shaRes.text()).trim() : "";
 
   let tree: string[] = [];
   let rootFiles: string[] = [];
@@ -287,6 +301,40 @@ export async function fetchRepoData(repoUrl: string): Promise<RepoData> {
     topics: Array.isArray(meta.topics) ? meta.topics : [],
     tree,
     readme,
+    latestCommitSha,
+    pushedAt: meta.pushed_at ?? "",
     manifests,
+  };
+}
+
+export interface RepoHead {
+  repoUrl: string;
+  defaultBranch: string;
+  latestCommitSha: string;
+  updatedAt: string;
+}
+
+/** Cheap check (2 GitHub calls) used to decide whether a deck needs regenerating. */
+export async function fetchRepoHead(repoUrl: string): Promise<RepoHead> {
+  const { owner, repo } = parseRepoUrl(repoUrl);
+  const metaRes = await gh(`/repos/${owner}/${repo}`);
+  const meta = await metaRes!.json();
+  if (meta.private) {
+    throw new RepoError(
+      "This repository appears to be private right now. Try a public link or check access settings. ℹ️",
+      403,
+    );
+  }
+  const branch: string = meta.default_branch ?? "main";
+  const shaRes = await gh(
+    `/repos/${owner}/${repo}/commits/${encodeURIComponent(branch)}`,
+    "application/vnd.github.sha",
+    { optional: true },
+  );
+  return {
+    repoUrl: `https://github.com/${owner}/${repo}`,
+    defaultBranch: branch,
+    latestCommitSha: shaRes ? (await shaRes.text()).trim() : "",
+    updatedAt: meta.pushed_at ?? "",
   };
 }

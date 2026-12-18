@@ -24,7 +24,7 @@ export default function ExportToolbar({ deck, theme }: Props) {
     try {
       await exportPptx(deck, theme);
     } catch {
-      setError("Could not build the .pptx file. Please try again.");
+      setError("The .pptx is taking a moment to build. Please try again. 🔄");
     } finally {
       setBusy(false);
     }

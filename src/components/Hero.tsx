@@ -1,4 +1,6 @@
-import { ArrowRight } from "lucide-react";
+"use client";
+
+import { Loader2, Sparkles } from "lucide-react";
 
 const focus =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]";
@@ -35,7 +37,15 @@ const STEPS = [
   },
 ];
 
-export default function Hero() {
+interface Props {
+  url: string;
+  onUrlChange: (value: string) => void;
+  onGenerate: () => void;
+  onSample: () => void;
+  loading: boolean;
+}
+
+export default function Hero({ url, onUrlChange, onGenerate, onSample, loading }: Props) {
   return (
     <div className="w-full bg-[#050505] text-white">
       <div className="relative flex min-h-screen flex-col overflow-hidden">
@@ -108,21 +118,47 @@ export default function Hero() {
             diagrams and talking points, ready to present or export.
           </p>
 
-          <div className="mt-8 flex w-full flex-col gap-4 sm:w-auto sm:flex-row">
-            <a
-              href="#generator"
-              className={`group inline-flex items-center justify-center rounded-lg bg-white px-8 py-4 font-semibold text-[#050505] transition-colors hover:bg-[#F3F4F6] ${focus}`}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onGenerate();
+            }}
+            className="mt-8 flex w-full max-w-xl flex-col gap-3 sm:flex-row"
+          >
+            <label htmlFor="hero-repo" className="sr-only">
+              GitHub repository URL
+            </label>
+            <input
+              id="hero-repo"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              value={url}
+              onChange={(e) => onUrlChange(e.target.value)}
+              placeholder="https://github.com/owner/repo"
+              className={`min-w-0 flex-1 rounded-lg border border-white/20 bg-white/[0.06] px-4 py-4 text-white placeholder:text-[#9CA3AF] backdrop-blur-md transition-colors hover:bg-white/10 ${focus}`}
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className={`group inline-flex items-center justify-center gap-2 rounded-lg bg-white px-7 py-4 font-semibold text-[#050505] transition-colors hover:bg-[#F3F4F6] disabled:opacity-70 ${focus}`}
             >
-              <AnimatedText text="Generate a deck" />
-            </a>
-            <a
-              href="#how-it-works"
-              className={`group inline-flex items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/[0.06] px-8 py-4 font-medium text-white backdrop-blur-md transition-colors hover:bg-white/15 ${focus}`}
-            >
-              <AnimatedText text="See how it works" />
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </a>
-          </div>
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              )}
+              <AnimatedText text={loading ? "Generating" : "Generate"} />
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={onSample}
+            disabled={loading}
+            className={`mt-4 rounded-full border border-white/20 bg-white/[0.06] px-4 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:bg-white/15 hover:text-white disabled:opacity-60 ${focus}`}
+          >
+            Try a sample repo
+          </button>
         </main>
       </div>
 
