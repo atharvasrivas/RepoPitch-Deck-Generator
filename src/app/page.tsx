@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import Hero from "@/components/Hero";
 import SlideCanvas from "@/components/SlideCanvas";
@@ -8,6 +8,10 @@ import ExportToolbar from "@/components/ExportToolbar";
 import DeckViewer from "@/components/DeckViewer";
 import ThemePicker from "@/components/ThemePicker";
 import GenerationProgress from "@/components/GenerationProgress";
+import RevisionBox from "@/components/RevisionBox";
+import SaveBar from "@/components/SaveBar";
+import { useAuth } from "@/components/AuthProvider";
+import { backend, type SavedDeck } from "@/lib/backend";
 import Notice, { type NoticeState } from "@/components/Notice";
 import { DEFAULT_THEME, getTheme, type ThemeId } from "@/lib/themes";
 import { loadCached, repoKey, saveCached } from "@/lib/cache";
@@ -51,6 +55,54 @@ export default function Home() {
   const [progress, setProgress] = useState<Progress>({ stage: "reading", slides: 0 });
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const busy = useRef(false);
+  const { user, ready } = useAuth();
+  const [saved, setSaved] = useState<SavedDeck | null>(null);
+
+  // Open a deck from My Decks (/?open=<id>).
+  useEffect(() => {
+    if (!ready || !user) return;
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (!id) return;
+    window.history.replaceState(null, "", "/");
+    backend
+      .listDecks()
+      .then((list) => {
+        const d = list.find((x) => x.id === id);
+        if (!d) {
+          setNotice({ kind: "info", text: "We couldn't find that saved deck. It may have been deleted. ℹ️" });
+          return;
+        }
+        setRepoUrl(d.repoUrl);
+        setDescription(d.description);
+        setThemeId(d.themeId);
+        setDeck(d.deck);
+        setSaved(d);
+        const key = repoKey(d.repoUrl);
+        if (key) saveCached(key, { deck: d.deck, themeId: d.themeId, description: d.description });
+        scrollToId("deck");
+      })
+      .catch(() => {});
+  }, [ready, user]);
+
+  // Find out whether the deck on screen is already in the user's library.
+  const deckRepo = deck?.repoUrl;
+  useEffect(() => {
+    if (!ready || !user || !deckRepo) return;
+    const key = repoKey(deckRepo);
+    backend
+      .listDecks()
+      .then((list) => setSaved(list.find((d) => d.repoKey === key) ?? null))
+      .catch(() => {});
+  }, [ready, user, deckRepo]);
+
+  const savedForDeck =
+    user && saved && deck && repoKey(saved.repoUrl) === repoKey(deck.repoUrl) ? saved : null;
+
+  function applyRevision(next: Deck) {
+    setDeck(next);
+    const key = repoKey(next.repoUrl);
+    if (key) saveCached(key, { deck: next, themeId, description });
+  }
 
   const theme = getTheme(themeId);
 
@@ -209,12 +261,28 @@ export default function Home() {
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">{deck.title}</h2>
-              <ExportToolbar deck={deck} theme={theme} />
+              <ExportToolbar deck={deck} theme={theme} themeId={themeId} />
             </div>
+            <SaveBar
+              deck={deck}
+              themeId={themeId}
+              description={description}
+              saved={savedForDeck}
+              onSaved={setSaved}
+              onNotice={setNotice}
+            />
             <DeckViewer
               key={deck.fingerprint?.generatedAt ?? deck.repoUrl}
               deck={deck}
               theme={theme}
+              footer={({ active }) => (
+                <RevisionBox
+                  deck={deck}
+                  active={active}
+                  onDeckChange={applyRevision}
+                  onNotice={setNotice}
+                />
+              )}
             />
           </section>
         )}

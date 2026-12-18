@@ -21,6 +21,14 @@ Paste a repo URL, add a one-line description, pick a theme, and get a deck you c
 - **Talking points** for every slide, shown under the deck, saved as speaker notes in the `.pptx`, and downloadable as Markdown.
 - **Exports:** PDF (browser print, 16:9 landscape) and `.pptx` (diagrams embedded as images, theme colours applied).
 
+## Accounts, saved decks and sharing
+
+- **Smart refresh:** each deck stores the repo's latest commit SHA. Re-submitting a repo checks GitHub first and reuses the saved deck when nothing changed.
+- **Accounts (optional):** email + password through Supabase. Guests can generate everything; signing in adds Save to library and the **My Decks** page.
+- **Request a Change:** a plain-English edit box under the deck. Supported edits update the slide; unsupported ones keep the slide and log the note.
+- **Share:** "Copy link" gives a read-only `/d/<id>` URL; "README badge" copies badge markdown.
+- **No Supabase configured?** The app falls back to a browser-only local mode, and share links carry the deck in the URL fragment. See `.env.example` and `supabase/schema.sql`.
+
 ## Tech stack
 
 Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Gemini API (`@google/genai`) · Mermaid · `pptxgenjs-plus` · lucide-react

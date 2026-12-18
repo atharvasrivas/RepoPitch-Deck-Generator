@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
+import { useAuth } from "./AuthProvider";
 
 const focus =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]";
@@ -46,6 +48,7 @@ interface Props {
 }
 
 export default function Hero({ url, onUrlChange, onGenerate, onSample, loading }: Props) {
+  const { user, ready, signOut } = useAuth();
   return (
     <div className="w-full bg-[#050505] text-white">
       <div className="relative flex min-h-screen flex-col overflow-hidden">
@@ -88,14 +91,40 @@ export default function Hero({ url, onUrlChange, onGenerate, onSample, loading }
             >
               <AnimatedText text="How it works" />
             </a>
+            <Link
+              href="/decks"
+              className={`group transition-colors hover:text-white ${focus} rounded-sm`}
+            >
+              <AnimatedText text="My Decks" />
+            </Link>
           </nav>
 
-          <a
-            href="#generator"
-            className={`group rounded-md border border-white/20 px-5 py-2.5 text-sm font-medium transition-colors hover:bg-white/10 ${focus}`}
-          >
-            <AnimatedText text="Generate a deck" />
-          </a>
+          <div className="flex items-center gap-3 text-sm font-medium sm:gap-5">
+            {ready &&
+              (user ? (
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  title={user.email}
+                  className={`hidden rounded-sm text-[#D1D5DB] transition-colors hover:text-white sm:inline ${focus}`}
+                >
+                  Sign out
+                </button>
+              ) : (
+                <Link
+                  href="/signin"
+                  className={`rounded-sm text-[#D1D5DB] transition-colors hover:text-white ${focus}`}
+                >
+                  Sign in
+                </Link>
+              ))}
+            <a
+              href="#generator"
+              className={`group rounded-md border border-white/20 px-4 py-2.5 transition-colors hover:bg-white/10 sm:px-5 ${focus}`}
+            >
+              <AnimatedText text="Generate a deck" />
+            </a>
+          </div>
         </header>
 
         <main
