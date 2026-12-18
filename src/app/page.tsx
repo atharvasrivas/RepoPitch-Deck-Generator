@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Sparkles } from "lucide-react";
 import SlideCanvas from "@/components/SlideCanvas";
+import ZiroBuildHero from "@/components/ZirobuildHero";
 import ExportToolbar from "@/components/ExportToolbar";
 import { DEFAULT_THEME, getTheme, THEMES, type ThemeId } from "@/lib/themes";
 import type { Deck } from "@/lib/types";
@@ -84,6 +85,9 @@ export default function Home() {
 
   return (
     <>
+      <div className="no-print">
+        <ZiroBuildHero />
+      </div>
       <div className="no-print mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6">
         <header className="mb-8">
           <h1 className="text-3xl font-bold tracking-tight">RepoPitch</h1>
