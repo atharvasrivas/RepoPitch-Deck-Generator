@@ -42,7 +42,7 @@ export default function RevisionBox({ deck, active, onDeckChange, onNotice }: Pr
           text:
             result.changed.length === 1
               ? "Slide updated based on your note. ✅"
-              : "Slides updated based on your note. ✅",
+              : "Changes applied across your deck. ✅",
         });
         setNote("");
       } else {

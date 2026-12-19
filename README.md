@@ -99,3 +99,12 @@ The generate route sets `maxDuration = 60`, which fits the Vercel Hobby limit.
 ## Build plan
 
 The original roadmap is in [`plan.md`](plan.md).
+
+## Production notes
+
+- **Passwords:** 8+ chars with upper, lower, number and symbol, checked live in the UI and again in the backend layer. For server-side enforcement on Supabase, also enable the same rules under Authentication > Sign In / Providers > Password requirements.
+- **Rate limits:** AI routes are limited per IP; auth forms are throttled client-side and Supabase applies its own auth limits (Authentication > Rate Limits).
+- **Backups:** Supabase takes daily backups on paid plans (Database > Backups). `scripts/backup-db.sh` creates portable dumps on any plan.
+- **Data safety:** every table has Row Level Security; users can only read and change their own decks. `delete_my_account()` removes a user's profile and decks.
+- **Secrets:** only `NEXT_PUBLIC_*` values (Supabase URL and publishable key, optional Plausible domain and Sentry DSN) reach the browser. `GEMINI_API_KEY` and `GITHUB_TOKEN` stay on the server.
+- **Email verification and reset:** add `https://<your-domain>/auth/verified` and `https://<your-domain>/reset-password` to Supabase Authentication > URL Configuration > Redirect URLs.

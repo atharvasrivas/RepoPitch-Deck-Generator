@@ -49,6 +49,12 @@ export interface Backend {
   /** `identifier` is an email (or a phone number in local mode). */
   signIn(identifier: string, password: string): Promise<AppUser>;
   signOut(): Promise<void>;
+  /** Emails a reset link (Supabase) or, in local mode, resets directly. */
+  requestPasswordReset(email: string): Promise<{ emailed: boolean }>;
+  updatePassword(password: string, email?: string): Promise<void>;
+  resendVerification(email: string): Promise<void>;
+  /** Removes the signed-in user's profile and decks. */
+  deleteAccount(): Promise<void>;
   listDecks(): Promise<SavedDeck[]>;
   upsertDeck(input: SaveInput): Promise<SavedDeck>;
   renameDeck(id: string, name: string): Promise<void>;

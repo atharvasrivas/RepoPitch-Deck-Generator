@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Download, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import Notice, { type NoticeState } from "@/components/Notice";
@@ -24,6 +25,10 @@ export default function DashboardPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [q, setQ] = useState("");
+  const [delAcct, setDelAcct] = useState(false);
+  const [delBusy, setDelBusy] = useState(false);
+  const { signOut } = useAuth();
+  const router = useRouter();
   const [themeFilter, setThemeFilter] = useState("all");
 
   const load = useCallback(async () => {
@@ -186,6 +191,11 @@ export default function DashboardPage() {
                   ))}
                 </select>
               </div>
+              {decks.filter((d) => (themeFilter === "all" || d.themeId === themeFilter) && `${d.name} ${d.repoUrl}`.toLowerCase().includes(q.trim().toLowerCase())).length === 0 && (
+                <p className="mt-6 rounded-xl border border-dashed border-neutral-300 p-6 text-center text-sm">
+                  No decks match that search. Try a different name or clear the filters. ℹ️
+                </p>
+              )}
               <ul className="mt-4 grid gap-4 sm:grid-cols-2">
                 {decks
                   .filter((d) => themeFilter === "all" || d.themeId === themeFilter)
@@ -289,6 +299,47 @@ export default function DashboardPage() {
               </>
             )}
           </>
+        )}
+        {user && (
+          <section className="mt-12 border-t border-[var(--rp-line)] pt-6">
+            <h2 className="text-sm font-bold">Account</h2>
+            {!delAcct ? (
+              <button type="button" onClick={() => setDelAcct(true)} className={`${btn} mt-3 border-red-400 text-red-600`}>
+                <Trash2 size={13} aria-hidden="true" /> Delete account
+              </button>
+            ) : (
+              <div role="alertdialog" aria-label="Confirm account deletion" className="rp-surface mt-3 max-w-md p-4 text-sm">
+                <p className="font-semibold">Delete your account?</p>
+                <p className="mt-1 text-[var(--rp-muted)]">
+                  This permanently removes your profile and all {decks?.length ?? 0} saved deck(s). It can&apos;t be undone.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={delBusy}
+                    onClick={async () => {
+                      setDelBusy(true);
+                      try {
+                        await backend.deleteAccount();
+                        await signOut().catch(() => {});
+                        router.push("/");
+                      } catch (err) {
+                        setNotice({ kind: "info", text: err instanceof Error ? err.message : MSG_SLOW });
+                        setDelBusy(false);
+                        setDelAcct(false);
+                      }
+                    }}
+                    className={`${btn} border-red-500 bg-red-600 text-white hover:bg-red-700`}
+                  >
+                    {delBusy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Yes, delete everything
+                  </button>
+                  <button type="button" onClick={() => setDelAcct(false)} className={btn}>
+                    Keep my account
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         )}
       </main>
     </>

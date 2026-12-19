@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import Notice, { type NoticeState } from "@/components/Notice";
 import { useAuth } from "@/components/AuthProvider";
+import Link from "next/link";
+import PasswordChecklist from "@/components/PasswordChecklist";
 import { COUNTRIES, formatPhone } from "@/lib/phone";
+import { passwordError } from "@/lib/password";
+import { tooMany } from "@/lib/throttle";
+import { backend } from "@/lib/backend";
+import { track } from "@/lib/analytics";
 
 const field =
   "w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-neutral-700 dark:bg-neutral-900";
@@ -14,40 +20,51 @@ const field =
 export default function SignInPage() {
   const { signIn, signUp, kind } = useAuth();
   const router = useRouter();
-  const [mode, setMode] = useState<"in" | "up">(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mode") === "up" ? "up" : "in",
-  );
+  const [mode, setMode] = useState<"in" | "up">("in");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("mode") === "up") queueMicrotask(() => setMode("up"));
+  }, []);
   const [name, setName] = useState("");
   const [country, setCountry] = useState(COUNTRIES[0].code);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeState | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (tooMany("auth")) {
+      setNotice({ kind: "info", text: "That's a few attempts in a row. Please wait a minute and try again. ⏳" });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
       if (mode === "up") {
+        const pwBad = passwordError(password);
+        if (pwBad) throw new Error(pwBad);
+        if (password !== confirm) throw new Error("Your passwords don't match yet. Please re-enter them. ℹ️");
         if (name.trim().length < 2) throw new Error("Please add your full name. ℹ️");
         const c = COUNTRIES.find((x) => x.code === country) ?? COUNTRIES[0];
         const p = formatPhone(c, phone);
         if (!p.ok) throw new Error(p.error);
         const result = await signUp(email, password, { name: name.trim(), phone: p.value });
         if (result.needsConfirmation) {
+          setPending(true);
           setNotice({
             kind: "info",
             text: "Almost there. Check your inbox for a confirmation link, then sign in. ℹ️",
           });
-          setMode("in");
           return;
         }
       } else {
         await signIn(email, password);
       }
+      track(mode === "up" ? "signup" : "login");
       const next = new URLSearchParams(window.location.search).get("next");
       router.push(next && next.startsWith("/") ? next : "/dashboard");
     } catch (err) {
@@ -73,7 +90,7 @@ export default function SignInPage() {
 
         <form
           onSubmit={submit}
-          className="mt-6 space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-950"
+          className="mt-6 space-y-4 rp-surface p-5"
         >
           {mode === "up" && (
             <>
@@ -127,18 +144,44 @@ export default function SignInPage() {
               id="password"
               type="password"
               required
-              minLength={8}
               autoComplete={mode === "in" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className={field}
             />
-            {mode === "up" && (
-              <p className="mt-1 text-xs text-neutral-500">Use at least 8 characters.</p>
+            {mode === "up" && <PasswordChecklist password={password} confirm={confirm} />}
+            {mode === "in" && (
+              <Link href="/forgot-password" className="mt-1.5 inline-block text-xs font-medium text-blue-600 hover:underline">
+                Forgot your password?
+              </Link>
             )}
           </div>
+          {mode === "up" && (
+            <div>
+              <label htmlFor="confirm" className="mb-1.5 block text-sm font-medium">
+                Confirm password
+              </label>
+              <input id="confirm" type="password" required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={field} />
+            </div>
+          )}
 
           {notice && <Notice notice={notice} />}
+          {pending && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await backend.resendVerification(email);
+                  setNotice({ kind: "success", text: "A fresh confirmation email is on its way. ✅" });
+                } catch (err) {
+                  setNotice({ kind: "info", text: err instanceof Error ? err.message : "Please try again shortly. 🔄" });
+                }
+              }}
+              className="text-sm font-medium text-blue-600 hover:underline"
+            >
+              Resend confirmation email
+            </button>
+          )}
 
           <button
             type="submit"
@@ -146,8 +189,15 @@ export default function SignInPage() {
             className="rp-lift inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {busy && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
-            {mode === "in" ? "Sign in" : "Create account"}
+            {busy ? (mode === "in" ? "Signing in…" : "Creating account…") : mode === "in" ? "Sign in" : "Create account"}
           </button>
+          {mode === "up" && (
+            <p className="text-center text-xs text-[var(--rp-muted)]">
+              By creating an account you agree to our{" "}
+              <Link href="/terms" className="underline">Terms</Link> and{" "}
+              <Link href="/privacy" className="underline">Privacy Policy</Link>.
+            </p>
+          )}
         </form>
 
         <p className="mt-4 text-center text-sm">

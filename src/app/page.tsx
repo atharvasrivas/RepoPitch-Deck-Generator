@@ -106,6 +106,12 @@ export default function Home() {
     setDeck(next);
     const key = repoKey(next.repoUrl);
     if (key) saveCached(key, { deck: next, themeId, description });
+    if (user) {
+      backend
+        .upsertDeck({ repoUrl: next.repoUrl, themeId, description, deck: next })
+        .then(setSaved)
+        .catch(() => {});
+    }
   }
 
   const theme = getTheme(themeId);
@@ -241,6 +247,8 @@ export default function Home() {
               { label: "Generator", href: "#generator" },
               { label: "Dashboard", href: "/dashboard" },
               { label: "Sign in", href: "/signin" },
+              { label: "Privacy", href: "/privacy" },
+              { label: "Terms", href: "/terms" },
             ],
           }}
           main={

@@ -6,14 +6,14 @@ import { useAuth } from "./AuthProvider";
 export default function AppHeader() {
   const { user, ready, signOut } = useAuth();
   const link =
-    "rounded-md px-2 py-1 text-sm font-medium text-neutral-700 transition-colors hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-neutral-300";
+    "rounded-full px-3 py-1.5 text-xs font-semibold uppercase tracking-wide transition-colors hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-blue-500";
   return (
-    <header className="no-print border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950">
+    <header className="no-print border-b border-[var(--rp-line)] bg-white/90 backdrop-blur">
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link href="/" className="text-lg font-semibold tracking-tight">
-          RepoPitch
+        <Link href="/" className="text-lg font-extrabold tracking-tight">
+          REPOPITCH.
         </Link>
-        <nav aria-label="Primary" className="flex items-center gap-2">
+        <nav aria-label="Primary" className="flex flex-wrap items-center justify-end gap-1">
           <Link href="/" className={link}>
             New deck
           </Link>
@@ -26,7 +26,7 @@ export default function AppHeader() {
                 Sign out
               </button>
             ) : (
-              <Link href="/signin" className={link}>
+              <Link href="/signin" className="rp-btn !px-4 !py-1.5 !text-xs">
                 Sign in
               </Link>
             ))}

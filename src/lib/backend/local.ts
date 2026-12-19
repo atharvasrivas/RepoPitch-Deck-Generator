@@ -1,3 +1,4 @@
+import { passwordError } from "../password";
 import { repoKey } from "../cache";
 import { isThemeId } from "../themes";
 import {
@@ -92,6 +93,8 @@ export const localBackend: Backend = {
   },
 
   async signUp(email, password, profile) {
+    const bad = passwordError(password);
+    if (bad) throw new FriendlyError(bad);
     const clean = email.trim().toLowerCase();
     if (!/^\S+@\S+\.\S+$/.test(clean))
       throw new FriendlyError("That email doesn't look right yet. Please check it. ℹ️");
@@ -129,6 +132,38 @@ export const localBackend: Backend = {
   },
 
   async signOut() {
+    localStorage.removeItem(SESSION);
+    emit(null);
+  },
+
+  async requestPasswordReset(email) {
+    const clean = email.trim().toLowerCase();
+    if (!read<LocalUser[]>(USERS, []).some((u) => u.email === clean))
+      throw new FriendlyError("We couldn't find an account with that email. Please check it. ℹ️");
+    return { emailed: false };
+  },
+
+  async updatePassword(password, email) {
+    const bad = passwordError(password);
+    if (bad) throw new FriendlyError(bad);
+    const users = read<LocalUser[]>(USERS, []);
+    const id = read<string | null>(SESSION, null);
+    const target = users.find((u) => (email ? u.email === email.trim().toLowerCase() : u.id === id));
+    if (!target) throw new FriendlyError("We couldn't find that account. Please check the email. ℹ️");
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)).buffer as ArrayBuffer);
+    target.salt = salt;
+    target.hash = await hashPassword(password, salt);
+    write(USERS, users);
+  },
+
+  async resendVerification() {
+    /* local accounts need no verification */
+  },
+
+  async deleteAccount() {
+    const user = requireUser();
+    write(USERS, read<LocalUser[]>(USERS, []).filter((u) => u.id !== user.id));
+    localStorage.removeItem(decksKey(user.id));
     localStorage.removeItem(SESSION);
     emit(null);
   },

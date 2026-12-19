@@ -1,21 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f7f8;
-  --foreground: #16161a;
+  /* RepoPitch design tokens, shared by the landing page and every other route. */
+  --rp-accent: #2233ff;
+  --rp-accent-strong: #1424d6;
+  --rp-frame: #8d9cff;
+  --rp-paper: #ffffff;
+  --rp-ink: #0b0c16;
+  --rp-soft: #2b2e45;
+  --rp-muted: #6b7090;
+  --rp-card: #f5f6ff;
+  --rp-line: color-mix(in srgb, var(--rp-accent) 16%, transparent);
+  --rp-shadow: 4px 4px 0 0 var(--rp-ink);
+  --rp-radius: 14px;
+  --rp-font: "Poppins", "Montserrat", "Avenir Next", "Century Gothic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --background: var(--rp-paper);
+  --foreground: var(--rp-ink);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0b0e;
-    --foreground: #ececf1;
-  }
-}
+/* Pages are always light; the dark: utilities only apply inside an explicit dark scope. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --color-blue-500: var(--rp-accent);
+  --color-blue-600: var(--rp-accent);
+  --color-blue-700: var(--rp-accent-strong);
+  --color-neutral-50: var(--rp-card);
+  --color-neutral-900: var(--rp-ink);
+  --font-sans: var(--rp-font);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -26,10 +40,29 @@
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-family: var(--rp-font);
+  border: clamp(6px, 1.1vw, 12px) solid var(--rp-frame);
 }
+.aa-root { border: 0 !important; }
+.rp-surface {
+  background: var(--rp-paper);
+  border: 2px solid var(--rp-ink);
+  border-radius: var(--rp-radius);
+  box-shadow: var(--rp-shadow);
+}
+.rp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 999px; padding: 10px 20px; font-weight: 600; font-size: 14px;
+  background: var(--rp-accent); color: #fff; border: 2px solid var(--rp-accent);
+  transition: transform .2s ease, background-color .2s ease;
+}
+.rp-btn:hover { transform: translateY(-2px); background: var(--rp-accent-strong); }
+.rp-btn-line { background: transparent; color: var(--rp-accent); }
+.rp-btn-line:hover { background: color-mix(in srgb, var(--rp-accent) 10%, transparent); }
+@media (prefers-reduced-motion: reduce) { .rp-btn { transition: none; } .rp-btn:hover { transform: none; } }
+@media print { body { border: 0; } }
 
 /* The print copy of the deck is only used when saving as PDF. */
 .print-deck {

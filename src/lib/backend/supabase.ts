@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { repoKey } from "../cache";
 import { isThemeId } from "../themes";
+import { passwordError } from "../password";
 import type { Deck } from "../types";
 import {
   FriendlyError,
@@ -93,10 +94,12 @@ export const supabaseBackend: Backend = {
   },
 
   async signUp(email, password, profile) {
+    const bad = passwordError(password);
+    if (bad) throw new FriendlyError(bad);
     const { data, error } = await sb().auth.signUp({
       email,
       password,
-      options: { data: { full_name: profile.name, phone: profile.phone } },
+      options: { emailRedirectTo: `${window.location.origin}/auth/verified`, data: { full_name: profile.name, phone: profile.phone } },
     });
     if (error) throw friendly(error);
     return { user: toUser(data.session?.user), needsConfirmation: !data.session };
@@ -111,6 +114,36 @@ export const supabaseBackend: Backend = {
   },
 
   async signOut() {
+    await sb().auth.signOut();
+  },
+
+  async requestPasswordReset(email) {
+    const { error } = await sb().auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw friendly(error);
+    return { emailed: true };
+  },
+
+  async updatePassword(password) {
+    const bad = passwordError(password);
+    if (bad) throw new FriendlyError(bad);
+    const { error } = await sb().auth.updateUser({ password });
+    if (error) throw friendly(error);
+  },
+
+  async resendVerification(email) {
+    const { error } = await sb().auth.resend({
+      type: "signup",
+      email: email.trim(),
+      options: { emailRedirectTo: `${window.location.origin}/auth/verified` },
+    });
+    if (error) throw friendly(error);
+  },
+
+  async deleteAccount() {
+    const { error } = await sb().rpc("delete_my_account");
+    if (error) throw friendly(error);
     await sb().auth.signOut();
   },
 
