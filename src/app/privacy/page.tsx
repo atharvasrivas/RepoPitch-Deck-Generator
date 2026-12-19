@@ -1,3 +1,4 @@
+import { CREATOR } from "@/lib/creator";
 import AppHeader from "@/components/AppHeader";
 
 export const metadata = { title: "Privacy Policy - RepoPitch" };
@@ -22,7 +23,7 @@ export default function Page() {
           <h2 className="text-lg font-bold text-[var(--rp-ink)]">Providers</h2>
           <p>Hosting on Vercel, database and sign-in on Supabase, AI generation by Google Gemini, optional privacy-friendly analytics by Plausible.</p>
           <h2 className="text-lg font-bold text-[var(--rp-ink)]">Contact</h2>
-          <p>Questions or data requests: contact the site owner through the project&apos;s GitHub repository.</p>
+          <p>Questions, data or account requests: email <a href={`mailto:${CREATOR.email}`} className="font-semibold text-[var(--rp-accent)] hover:underline">{CREATOR.email}</a>.</p>
         </div>
       </main>
     </>

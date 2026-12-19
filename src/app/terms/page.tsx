@@ -1,3 +1,4 @@
+import { CREATOR } from "@/lib/creator";
 import AppHeader from "@/components/AppHeader";
 
 export const metadata = { title: "Terms of Service - RepoPitch" };
@@ -21,6 +22,8 @@ export default function Page() {
           <p>The service is provided as is, without warranties. Limits apply to protect everyone&apos;s access, and features may change.</p>
           <h2 className="text-lg font-bold text-[var(--rp-ink)]">Accounts</h2>
           <p>Keep your password private. You can delete your account at any time from the dashboard.</p>
+          <h2 className="text-lg font-bold text-[var(--rp-ink)]">Contact</h2>
+          <p>Questions about these terms or your account: <a href={`mailto:${CREATOR.email}`} className="font-semibold text-[var(--rp-accent)] hover:underline">{CREATOR.email}</a>.</p>
         </div>
       </main>
     </>

@@ -247,6 +247,7 @@ export default function Home() {
               { label: "Generator", href: "#generator" },
               { label: "Dashboard", href: "/dashboard" },
               { label: "Sign in", href: "/signin" },
+              { label: "About & contact", href: "/about" },
               { label: "Privacy", href: "/privacy" },
               { label: "Terms", href: "/terms" },
             ],
