@@ -20,6 +20,8 @@ const decksKey = (uid: string) => `rp.local.decks.${uid}`;
 interface LocalUser {
   id: string;
   email: string;
+  name?: string;
+  phone?: string;
   salt: string;
   hash: string;
 }
@@ -60,7 +62,7 @@ async function hashPassword(password: string, saltHex: string): Promise<string> 
   );
 }
 
-const publicUser = (u: LocalUser): AppUser => ({ id: u.id, email: u.email });
+const publicUser = (u: LocalUser): AppUser => ({ id: u.id, email: u.email, name: u.name ?? "", phone: u.phone ?? "" });
 const emit = (u: AppUser | null) => listeners.forEach((cb) => cb(u));
 
 function currentUser(): AppUser | null {
@@ -89,7 +91,7 @@ export const localBackend: Backend = {
     };
   },
 
-  async signUp(email, password) {
+  async signUp(email, password, profile) {
     const clean = email.trim().toLowerCase();
     if (!/^\S+@\S+\.\S+$/.test(clean))
       throw new FriendlyError("That email doesn't look right yet. Please check it. ℹ️");
@@ -102,6 +104,8 @@ export const localBackend: Backend = {
     const user: LocalUser = {
       id: crypto.randomUUID(),
       email: clean,
+      name: profile.name,
+      phone: profile.phone,
       salt,
       hash: await hashPassword(password, salt),
     };
@@ -111,9 +115,12 @@ export const localBackend: Backend = {
     return { user: publicUser(user), needsConfirmation: false };
   },
 
-  async signIn(email, password) {
-    const clean = email.trim().toLowerCase();
-    const user = read<LocalUser[]>(USERS, []).find((u) => u.email === clean);
+  async signIn(identifier, password) {
+    const clean = identifier.trim().toLowerCase();
+    const digits = clean.replace(/\D/g, "");
+    const user = read<LocalUser[]>(USERS, []).find(
+      (u) => u.email === clean || (!clean.includes("@") && digits.length > 6 && (u.phone ?? "").replace(/\D/g, "") === digits),
+    );
     if (!user || (await hashPassword(password, user.salt)) !== user.hash)
       throw new FriendlyError("That email and password don't match yet. Double-check and try again. ℹ️");
     write(SESSION, user.id);

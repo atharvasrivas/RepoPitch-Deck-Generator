@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
 import Notice, { type NoticeState } from "@/components/Notice";
 import { useAuth } from "@/components/AuthProvider";
+import { COUNTRIES, formatPhone } from "@/lib/phone";
 
 const field =
   "w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-neutral-700 dark:bg-neutral-900";
@@ -13,7 +14,12 @@ const field =
 export default function SignInPage() {
   const { signIn, signUp, kind } = useAuth();
   const router = useRouter();
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [mode, setMode] = useState<"in" | "up">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mode") === "up" ? "up" : "in",
+  );
+  const [name, setName] = useState("");
+  const [country, setCountry] = useState(COUNTRIES[0].code);
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,7 +32,11 @@ export default function SignInPage() {
     setNotice(null);
     try {
       if (mode === "up") {
-        const result = await signUp(email, password);
+        if (name.trim().length < 2) throw new Error("Please add your full name. ℹ️");
+        const c = COUNTRIES.find((x) => x.code === country) ?? COUNTRIES[0];
+        const p = formatPhone(c, phone);
+        if (!p.ok) throw new Error(p.error);
+        const result = await signUp(email, password, { name: name.trim(), phone: p.value });
         if (result.needsConfirmation) {
           setNotice({
             kind: "info",
@@ -39,7 +49,7 @@ export default function SignInPage() {
         await signIn(email, password);
       }
       const next = new URLSearchParams(window.location.search).get("next");
-      router.push(next && next.startsWith("/") ? next : "/decks");
+      router.push(next && next.startsWith("/") ? next : "/dashboard");
     } catch (err) {
       setNotice({
         kind: "info",
@@ -58,22 +68,52 @@ export default function SignInPage() {
           {mode === "in" ? "Sign in" : "Create your account"}
         </h1>
         <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          Save decks to your library and revisit them any time. You can still generate decks without an account.
+          Save your decks, PDFs and PPTs to your dashboard. You can still generate decks without an account.
         </p>
 
         <form
           onSubmit={submit}
           className="mt-6 space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-950"
         >
+          {mode === "up" && (
+            <>
+              <div>
+                <label htmlFor="name" className="mb-1.5 block text-sm font-medium">
+                  Full name
+                </label>
+                <input id="name" required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={field} />
+              </div>
+              <div>
+                <label htmlFor="phone" className="mb-1.5 block text-sm font-medium">
+                  Phone number
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    aria-label="Country code"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    className={field + " !w-28 shrink-0"}
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} {c.dial}
+                      </option>
+                    ))}
+                  </select>
+                  <input id="phone" type="tel" required inputMode="tel" autoComplete="tel-national" value={phone} onChange={(e) => setPhone(e.target.value)} className={field} />
+                </div>
+              </div>
+            </>
+          )}
           <div>
             <label htmlFor="email" className="mb-1.5 block text-sm font-medium">
-              Email
+              {mode === "in" ? "Email or phone" : "Email"}
             </label>
             <input
               id="email"
-              type="email"
+              type={mode === "in" ? "text" : "email"}
               required
-              autoComplete="email"
+              autoComplete={mode === "in" ? "username" : "email"}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className={field}

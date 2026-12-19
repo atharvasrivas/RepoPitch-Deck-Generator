@@ -1,15 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { backend, type AppUser, type SignUpResult } from "@/lib/backend";
+import { backend, type AppUser, type Profile, type SignUpResult } from "@/lib/backend";
 
 interface AuthState {
   user: AppUser | null;
   /** False until the saved session has been checked. */
   ready: boolean;
   kind: "supabase" | "local";
-  signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<SignUpResult>;
+  signIn: (identifier: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, profile: Profile) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
 }
 
@@ -33,11 +33,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    setUser(await backend.signIn(email, password));
+  const signIn = useCallback(async (identifier: string, password: string) => {
+    setUser(await backend.signIn(identifier, password));
   }, []);
-  const signUp = useCallback(async (email: string, password: string) => {
-    const result = await backend.signUp(email, password);
+  const signUp = useCallback(async (email: string, password: string, profile: Profile) => {
+    const result = await backend.signUp(email, password, profile);
     if (result.user) setUser(result.user);
     return result;
   }, []);

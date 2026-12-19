@@ -24,7 +24,7 @@ Paste a repo URL, add a one-line description, pick a theme, and get a deck you c
 ## Accounts, saved decks and sharing
 
 - **Smart refresh:** each deck stores the repo's latest commit SHA. Re-submitting a repo checks GitHub first and reuses the saved deck when nothing changed.
-- **Accounts (optional):** email + password through Supabase. Guests can generate everything; signing in adds Save to library and the **My Decks** page.
+- **Accounts (optional):** sign up with name, phone, email and password (Supabase). Guests can generate everything; signed-in users get auto-saved decks and a `/dashboard` with PDF/PPTX downloads, search and update checks. Sign-in by phone works in local mode only (needs an SMS provider on Supabase).
 - **Request a Change:** a plain-English edit box under the deck. Supported edits update the slide; unsupported ones keep the slide and log the note.
 - **Share:** "Copy link" gives a read-only `/d/<id>` URL; "README badge" copies badge markdown.
 - **No Supabase configured?** The app falls back to a browser-only local mode, and share links carry the deck in the URL fragment. See `.env.example` and `supabase/schema.sql`.

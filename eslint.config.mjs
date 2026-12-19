@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored landing-page template, kept as shipped.
+    "src/components/landing/Landing.tsx",
   ]),
 ]);
 

@@ -26,7 +26,7 @@ export default function SaveBar({ deck, themeId, description, saved, onSaved, on
   if (!user) {
     return (
       <p className="rounded-lg border border-neutral-200 bg-white px-4 py-3 text-sm dark:border-neutral-800 dark:bg-neutral-950">
-        Sign in to save this deck to your library. 📄{" "}
+        Sign in to save your deck, PDF, and PPT to your dashboard. 📄{" "}
         <Link href="/signin?next=/" className="font-medium text-blue-600 hover:underline">
           Sign in
         </Link>
@@ -76,8 +76,8 @@ export default function SaveBar({ deck, themeId, description, saved, onSaved, on
         )}
         {upToDate ? "Saved to library" : saved ? "Update saved deck" : "Save to library"}
       </button>
-      <Link href="/decks" className="text-sm text-blue-600 hover:underline">
-        My Decks
+      <Link href="/dashboard" className="text-sm text-blue-600 hover:underline">
+        Dashboard
       </Link>
     </div>
   );

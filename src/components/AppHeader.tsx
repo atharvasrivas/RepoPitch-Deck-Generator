@@ -17,8 +17,8 @@ export default function AppHeader() {
           <Link href="/" className={link}>
             New deck
           </Link>
-          <Link href="/decks" className={link}>
-            My Decks
+          <Link href="/dashboard" className={link}>
+            Dashboard
           </Link>
           {ready &&
             (user ? (

@@ -4,6 +4,13 @@ import type { ThemeId } from "../themes";
 export interface AppUser {
   id: string;
   email: string;
+  name: string;
+  phone: string;
+}
+
+export interface Profile {
+  name: string;
+  phone: string;
 }
 
 export interface SavedDeck {
@@ -38,8 +45,9 @@ export interface Backend {
   kind: "supabase" | "local";
   getUser(): Promise<AppUser | null>;
   onAuthChange(cb: (user: AppUser | null) => void): () => void;
-  signUp(email: string, password: string): Promise<SignUpResult>;
-  signIn(email: string, password: string): Promise<AppUser>;
+  signUp(email: string, password: string, profile: Profile): Promise<SignUpResult>;
+  /** `identifier` is an email (or a phone number in local mode). */
+  signIn(identifier: string, password: string): Promise<AppUser>;
   signOut(): Promise<void>;
   listDecks(): Promise<SavedDeck[]>;
   upsertDeck(input: SaveInput): Promise<SavedDeck>;

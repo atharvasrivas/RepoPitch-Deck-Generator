@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Sparkles } from "lucide-react";
-import Hero from "@/components/Hero";
+import Landing from "@/components/landing/Landing";
+import HeroForm from "@/components/landing/HeroForm";
+import AccountMenu from "@/components/landing/AccountMenu";
 import SlideCanvas from "@/components/SlideCanvas";
 import ExportToolbar from "@/components/ExportToolbar";
 import DeckViewer from "@/components/DeckViewer";
@@ -63,6 +65,7 @@ export default function Home() {
     if (!ready || !user) return;
     const id = new URLSearchParams(window.location.search).get("open");
     if (!id) return;
+    const exportPdf = new URLSearchParams(window.location.search).get("export") === "pdf";
     window.history.replaceState(null, "", "/");
     backend
       .listDecks()
@@ -80,6 +83,7 @@ export default function Home() {
         const key = repoKey(d.repoUrl);
         if (key) saveCached(key, { deck: d.deck, themeId: d.themeId, description: d.description });
         scrollToId("deck");
+        if (exportPdf) setTimeout(() => window.print(), 1800);
       })
       .catch(() => {});
   }, [ready, user]);
@@ -152,6 +156,12 @@ export default function Home() {
         setDeck(fresh);
         saveCached(key, { deck: fresh, themeId, description });
         setNotice({ kind: "success", text: cached ? MSG_REFRESHED : MSG_READY });
+        if (user) {
+          backend
+            .upsertDeck({ repoUrl: fresh.repoUrl, themeId, description, deck: fresh, syncedAt: new Date().toISOString() })
+            .then(setSaved)
+            .catch(() => {});
+        }
         scrollToId("deck");
       } catch (err) {
         const e = err instanceof GenerateError ? err : null;
@@ -170,18 +180,72 @@ export default function Home() {
   return (
     <>
       <div className="no-print">
-        <Hero
-          url={repoUrl}
-          onUrlChange={setRepoUrl}
-          onGenerate={() => run()}
-          onSample={() => run(SAMPLE_REPO)}
-          loading={loading}
-        />
-      </div>
-      <div
-        id="generator"
-        className="no-print mx-auto w-full max-w-5xl flex-1 scroll-mt-4 px-4 py-10 sm:px-6"
-      >
+        <Landing
+          brand="REPOPITCH."
+          palette="cobalt"
+          seed={102}
+          navCta="Generate"
+          nav={[
+            { label: "How it works", target: "mission" },
+            { label: "Features", target: "projects" },
+            { label: "Generator", target: "#generator" },
+            { label: "Dashboard", target: "/dashboard" },
+          ]}
+          onNavCta={() => scrollToId("generator")}
+          hero={{
+            wordmark: "Pitch",
+            issue: "8 slides",
+            title: "REPO\nPiTCH",
+            blurb:
+              "Turn any GitHub repo into a pitch deck. Paste a public link and get eight slides with architecture diagrams and talking points, ready to present, in PDF or PowerPoint.",
+            credit: "RepoPitch · Free for public repositories",
+            primaryCta: "Generate a deck",
+            secondaryCta: "How it works",
+            hint: "Pop a bubble or two.",
+          }}
+          heroSlot={
+            <HeroForm
+              url={repoUrl}
+              onUrlChange={setRepoUrl}
+              onGenerate={() => run()}
+              onSample={() => run(SAMPLE_REPO)}
+              loading={loading}
+            />
+          }
+          navEnd={<AccountMenu />}
+          mission={{
+            bandTitle: "REPO\nPiTCH",
+            kicker: "FROM GITHUB LINK TO PRESENTATION",
+            meta: ["Paste a link", "Pick a theme", "Present or export"],
+            title: "Read the repo. Draft the deck. Present in minutes.",
+            body: "RepoPitch reads the README, file tree and stack of a public repository, then drafts a story-shaped deck with Mermaid architecture diagrams and speaker notes for every slide.",
+            stats: [
+              { value: "8", label: "Slides per deck" },
+              { value: "6", label: "Themes" },
+              { value: "2", label: "Export formats" },
+              { value: "60s", label: "Typical build time" },
+            ],
+          }}
+          projectsCopy={{ title: "WHAT YOU\nGET", issue: "01", ribbonText: "repopitch", heading: "Everything a repo pitch needs." }}
+          projects={[
+            { code: "#01", title: "Architecture diagrams", summary: "Flowcharts and sequence diagrams drawn from your real structure.", detail: "Mermaid diagrams render in every theme and export as images in PowerPoint.", status: "open", progress: 1, goal: "Included on every deck", cta: "Try it" },
+            { code: "#02", title: "Talking points", summary: "Speaker notes for each slide, with a read-time estimate.", detail: "Copy them in one click or open the full-screen presenter mode with a notes drawer.", status: "open", progress: 1, goal: "Included on every deck", cta: "Try it" },
+            { code: "#03", title: "Smart refresh", summary: "Come back later and only changed repos regenerate.", detail: "RepoPitch compares the latest commit first, so an unchanged repo opens instantly.", status: "ongoing", progress: 0.8, goal: "Free tier: unlimited public repos", cta: "Try it" },
+          ]}
+          onContribute={() => scrollToId("generator")}
+          footer={{
+            bandTitle: "REPO\nPiTCH",
+            tagline: "PASTE A REPO.  PRESENT THE STORY.",
+            credit: "REPOPITCH · FREE FOR PUBLIC REPOS",
+            links: [
+              { label: "Generator", href: "#generator" },
+              { label: "Dashboard", href: "/dashboard" },
+              { label: "Sign in", href: "/signin" },
+            ],
+          }}
+          main={
+            <div className="mx-auto w-full max-w-5xl scroll-mt-4">
+              <h2 className="mb-4 text-2xl font-bold tracking-tight">Generator</h2>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -286,6 +350,9 @@ export default function Home() {
             />
           </section>
         )}
+            </div>
+          }
+        />
       </div>
 
       {deck && (

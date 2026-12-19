@@ -20,7 +20,14 @@ function sb(): SupabaseClient {
 }
 
 const toUser = (u: User | null | undefined): AppUser | null =>
-  u ? { id: u.id, email: u.email ?? "" } : null;
+  u
+    ? {
+        id: u.id,
+        email: u.email ?? "",
+        name: String(u.user_metadata?.full_name ?? ""),
+        phone: String(u.user_metadata?.phone ?? ""),
+      }
+    : null;
 
 function friendly(err: { message?: string } | null): FriendlyError {
   const m = err?.message ?? "";
@@ -85,14 +92,20 @@ export const supabaseBackend: Backend = {
     return () => data.subscription.unsubscribe();
   },
 
-  async signUp(email, password) {
-    const { data, error } = await sb().auth.signUp({ email, password });
+  async signUp(email, password, profile) {
+    const { data, error } = await sb().auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: profile.name, phone: profile.phone } },
+    });
     if (error) throw friendly(error);
     return { user: toUser(data.session?.user), needsConfirmation: !data.session };
   },
 
-  async signIn(email, password) {
-    const { data, error } = await sb().auth.signInWithPassword({ email, password });
+  async signIn(identifier, password) {
+    if (!identifier.includes("@"))
+      throw new FriendlyError("Please sign in with the email you registered with. Phone sign-in needs an SMS provider. ℹ️");
+    const { data, error } = await sb().auth.signInWithPassword({ email: identifier.trim(), password });
     if (error || !data.user) throw friendly(error);
     return toUser(data.user)!;
   },
