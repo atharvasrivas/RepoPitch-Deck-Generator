@@ -1,5 +1,5 @@
 import type { Deck } from "../types";
-import { MSG_SLOW } from "./generate";
+import { MSG_SLOW, MSG_TIMEOUT } from "./generate";
 
 export type ReviseResult =
   | { supported: true; deck: Deck; changed: number[]; message: string }
@@ -12,7 +12,7 @@ export async function reviseDeck(
 ): Promise<ReviseResult> {
   let res: Response;
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 85_000);
+  const timer = setTimeout(() => ctl.abort(), 115_000);
   try {
     res = await fetch("/api/revise-deck", {
       signal: ctl.signal,
@@ -20,8 +20,12 @@ export async function reviseDeck(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deck, note, slideNumber }),
     });
-  } catch {
-    throw new Error(MSG_SLOW);
+  } catch (err) {
+    throw new Error(
+      (err as { name?: string })?.name === "AbortError"
+        ? MSG_TIMEOUT
+        : "We couldn't reach the server — check your connection and retry. ℹ️",
+    );
   } finally {
     clearTimeout(timer);
   }

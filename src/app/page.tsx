@@ -147,7 +147,7 @@ export default function Home() {
           const e = err instanceof GenerateError ? err : null;
           setNotice({
             kind: "info",
-            text: e && !e.transient ? e.message : MSG_SLOW,
+            text: e?.message ?? MSG_SLOW,
           });
           return;
         }
@@ -171,8 +171,8 @@ export default function Home() {
         scrollToId("deck");
       } catch (err) {
         const e = err instanceof GenerateError ? err : null;
-        const friendly =
-          e && !e.transient ? e.message : cached ? MSG_SLOW : (e?.message ?? MSG_SLOW_NO_DECK);
+        const base = e?.message ?? MSG_SLOW_NO_DECK;
+        const friendly = cached ? `${base} Your last working deck is safe below.` : base;
         setNotice({ kind: cached ? "info" : "warn", text: friendly });
         if (cached) scrollToId("deck");
       } finally {

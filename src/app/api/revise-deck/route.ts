@@ -3,15 +3,17 @@ import { GoogleGenAI, Type } from "@google/genai";
 import {
   clientIp,
   createRateLimiter,
-  DeckError,
   describeGeminiError,
+  logFailure,
+  parseError,
+  parseModelJson,
   withModelFallback,
 } from "@/lib/gemini";
 import { cleanBullets, cleanMermaid, str } from "@/lib/deckUtils";
 import { SLIDE_TYPES, type Deck, type Slide } from "@/lib/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 120;
 
 const rateLimited = createRateLimiter(40);
 const MAX_BODY_CHARS = 120_000;
@@ -124,27 +126,27 @@ ${JSON.stringify(compact)}
 AUTHOR'S NOTE:
 ${note}`;
 
+  const startedAt = Date.now();
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const result = await withModelFallback(async (model) => {
+    const result: Record<string, unknown> = await withModelFallback(async (model): Promise<Record<string, unknown>> => {
       try {
         const res = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
-            httpOptions: { timeout: 55_000 },
-            maxOutputTokens: 8192,
+            httpOptions: { timeout: 100_000 },
+            maxOutputTokens: 16384,
             systemInstruction: SYSTEM_INSTRUCTION,
             responseMimeType: "application/json",
             responseSchema: SCHEMA,
             temperature: 0.3,
           },
         });
-        return JSON.parse((res.text ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+        if (res.candidates?.[0]?.finishReason && res.candidates[0].finishReason !== "STOP") throw parseError();
+        return parseModelJson(res.text) as Record<string, unknown>;
       } catch (err) {
-        throw err instanceof SyntaxError
-          ? new DeckError("That edit came back incomplete. Trying again usually fixes this. 🔄")
-          : err;
+        throw describeGeminiError(err);
       }
     });
 
@@ -189,6 +191,7 @@ ${note}`;
     });
   } catch (err) {
     const e = describeGeminiError(err);
+    logFailure("revise", err, startedAt);
     return fail(e.message, e.status);
   }
 }

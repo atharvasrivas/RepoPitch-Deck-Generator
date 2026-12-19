@@ -1,5 +1,7 @@
 import type { Deck } from "../types";
 
+export const MSG_TIMEOUT = "This request took longer than expected — please try again. ⏳";
+export const MSG_NETWORK = "We couldn't reach the server — check your connection and retry. ℹ️";
 export const MSG_SLOW =
   "Taking a little longer than usual. Your last working deck is safe — tap refresh when you're ready. 🔄";
 export const MSG_SLOW_NO_DECK =
@@ -61,7 +63,7 @@ export async function generateDeck(
       body: JSON.stringify({ repoUrl, description }),
     });
   } catch {
-    throw new GenerateError(MSG_SLOW_NO_DECK, 0);
+    throw new GenerateError(MSG_NETWORK, 0);
   }
   if (!res.ok || !res.body) throw await readError(res);
 
@@ -104,8 +106,9 @@ export async function generateDeck(
     handle(buffer);
   } catch (err) {
     if (err instanceof GenerateError) throw err;
-    throw new GenerateError(MSG_SLOW_NO_DECK, 0);
+    // The stream was cut before a deck arrived: the platform ended the request.
+    throw new GenerateError(MSG_TIMEOUT, 504);
   }
-  if (!deck) throw new GenerateError(MSG_SLOW_NO_DECK, 0);
+  if (!deck) throw new GenerateError(MSG_TIMEOUT, 504);
   return deck;
 }

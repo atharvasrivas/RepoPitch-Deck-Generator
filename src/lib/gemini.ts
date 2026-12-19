@@ -1,48 +1,87 @@
 export const PRIMARY_MODEL = "gemini-4-hydrogen";
 export const FALLBACK_MODEL = "gemini-3.8-flash";
 
+export type ErrorKind = "timeout" | "rate" | "config" | "parse" | "model" | "unknown";
+
+export const MSG = {
+  timeout: "This request took longer than expected — please try again. ⏳",
+  rate: "Too many requests right now — please wait a moment and retry. 🔄",
+  config: "We couldn't connect to the generator right now — please check setup or retry shortly. 🛠️",
+  parse: "The draft came back incomplete — tap retry to finish updating your deck. 🔄",
+} as const;
+
 export class DeckError extends Error {
   status: number;
+  kind: ErrorKind;
+  /** Raw provider message, for server logs only. */
+  raw?: string;
   /** True when trying a different model could help. */
   modelUnavailable: boolean;
-  constructor(message: string, status = 502, modelUnavailable = false) {
+  constructor(message: string, status = 502, modelUnavailable = false, kind: ErrorKind = "unknown") {
     super(message);
     this.name = "DeckError";
     this.status = status;
+    this.kind = kind;
     this.modelUnavailable = modelUnavailable;
   }
 }
 
+export const parseError = () => new DeckError(MSG.parse, 502, false, "parse");
+export const timeoutError = () => new DeckError(MSG.timeout, 504, false, "timeout");
+
+/** Strips code fences and surrounding prose, then parses. Throws a parse DeckError on failure. */
+export function parseModelJson(text: string | undefined): unknown {
+  if (!text?.trim()) throw parseError();
+  let t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const first = t.indexOf("{");
+  const last = t.lastIndexOf("}");
+  if (first > 0 || (last >= 0 && last < t.length - 1)) t = t.slice(first, last + 1);
+  try {
+    return JSON.parse(t);
+  } catch {
+    throw parseError();
+  }
+}
+
+/** Server-side diagnostics: stage, status, kind, duration and the raw reason. */
+export function logFailure(stage: string, err: unknown, startedAt: number, extra?: Record<string, unknown>) {
+  const e = err instanceof DeckError ? err : describeGeminiError(err);
+  console.error(
+    JSON.stringify({
+      event: "ai_failure",
+      stage,
+      kind: e.kind,
+      status: e.status,
+      ms: Date.now() - startedAt,
+      reason: (e.raw ?? (err instanceof Error ? err.message : String(err))).slice(0, 300),
+      ...extra,
+    }),
+  );
+}
+
 export function describeGeminiError(err: unknown): DeckError {
   if (err instanceof DeckError) return err;
+  const out = classify(err);
+  out.raw = err instanceof Error ? err.message : String(err);
+  return out;
+}
+
+function classify(err: unknown): DeckError {
   const message = err instanceof Error ? err.message : String(err);
   const status =
     typeof (err as { status?: unknown })?.status === "number"
       ? (err as { status: number }).status
       : 0;
 
-  if (status === 404 || /not found|NOT_FOUND|is not supported/i.test(message)) {
-    return new DeckError(
-      "The selected AI model isn't available right now. Please try again shortly. 🛠️",
-      502,
-      true,
-    );
-  }
-  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(message)) {
-    return new DeckError(
-      "The AI service is busy right now. Give it a minute and try again. ⏳",
-      429,
-    );
-  }
-  if (status === 401 || status === 403 || /API key|PERMISSION_DENIED/i.test(message)) {
-    return new DeckError(
-      "The server's Gemini API key wasn't accepted. Please check GEMINI_API_KEY. 🛠️",
-      500,
-    );
-  }
-  return new DeckError(
-    "The AI service is taking a little longer than usual. Please try again. 🔄",
-  );
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(message))
+    return new DeckError(MSG.rate, 429, false, "rate");
+  if (status === 408 || status === 504 || /timeout|timed out|deadline|aborted|AbortError/i.test(message))
+    return timeoutError();
+  if (status === 404 || /not found|NOT_FOUND|is not supported/i.test(message))
+    return new DeckError(MSG.config, 502, true, "model");
+  if (status === 401 || status === 403 || status === 400 || /API key|PERMISSION_DENIED|INVALID_ARGUMENT/i.test(message))
+    return new DeckError(MSG.config, 500, status === 400, "config");
+  return new DeckError(MSG.config, 502, false, "unknown");
 }
 
 export function modelChain(): string[] {

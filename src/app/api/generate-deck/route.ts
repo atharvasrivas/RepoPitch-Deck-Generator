@@ -7,6 +7,10 @@ import {
   createRateLimiter,
   DeckError,
   describeGeminiError,
+  logFailure,
+  MSG,
+  parseError,
+  parseModelJson,
   withModelFallback,
 } from "@/lib/gemini";
 import { cleanBullets, cleanMermaid, safeUrl, str } from "@/lib/deckUtils";
@@ -15,6 +19,7 @@ import { SLIDE_TYPES, type Deck, type Slide } from "@/lib/types";
 export const runtime = "nodejs";
 // Generation streams progress; a long window avoids timeouts on slower models.
 export const maxDuration = 300;
+const DEADLINE_MS = 270_000;
 
 const MAX_DESCRIPTION_CHARS = 600;
 const rateLimited = createRateLimiter(12);
@@ -162,19 +167,6 @@ function normaliseDeck(raw: unknown, repo: RepoData): Deck {
   };
 }
 
-function parseJson(text: string | undefined): unknown {
-  if (!text) throw new DeckError("The draft came back empty. Trying again usually fixes this. 🔄");
-  const stripped = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-  try {
-    return JSON.parse(stripped);
-  } catch {
-    throw new DeckError("The draft came back incomplete. Trying again usually fixes this. 🔄");
-  }
-}
-
 async function generateWithModel(
   ai: GoogleGenAI,
   model: string,
@@ -195,12 +187,15 @@ async function generateWithModel(
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
           temperature: 0.4,
+          maxOutputTokens: 16384,
         },
       });
       let text = "";
       let done = 0;
+      let finishReason: string | undefined;
       for await (const chunk of stream) {
         text += chunk.text ?? "";
+        finishReason = chunk.candidates?.[0]?.finishReason ?? finishReason;
         // mermaidCode is the last property of each slide, so each one marks a finished slide.
         const count = Math.min(8, (text.match(/"mermaidCode"/g) ?? []).length);
         if (count > done) {
@@ -208,11 +203,12 @@ async function generateWithModel(
           onProgress(done);
         }
       }
-      return normaliseDeck(parseJson(text), repo);
+      if (finishReason && finishReason !== "STOP") throw parseError();
+      return normaliseDeck(parseModelJson(text), repo);
     } catch (err) {
       lastError = describeGeminiError(err);
       // Only malformed output is worth retrying on the same model.
-      if (lastError.modelUnavailable || lastError.status !== 502) throw lastError;
+      if (lastError.kind !== "parse") throw lastError;
     }
   }
   throw lastError ?? new DeckError("Deck generation failed.");
@@ -271,6 +267,15 @@ export async function POST(request: Request) {
     async start(controller) {
       const send = (event: Record<string, unknown>) =>
         controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      const startedAt = Date.now();
+      // If the platform limit is lower than expected, say so instead of dying silently.
+      const watchdog = setTimeout(() => {
+        logFailure("generate", new Error("watchdog deadline reached"), startedAt, { model: "n/a" });
+        try {
+          send({ type: "error", error: MSG.timeout, status: 504 });
+          controller.close();
+        } catch {}
+      }, DEADLINE_MS);
       try {
         send({ type: "stage", stage: "drafting" });
         const deck = await withModelFallback((model) =>
@@ -281,10 +286,15 @@ export async function POST(request: Request) {
         send({ type: "deck", deck });
       } catch (err) {
         const e = describeGeminiError(err);
-        if (e.status >= 500 && e.status !== 502) console.error("generate-deck failed", err);
-        send({ type: "error", error: e.message, status: e.status });
+        logFailure("generate", err, startedAt, { repo: repo.url });
+        try {
+          send({ type: "error", error: e.message, status: e.status });
+        } catch {}
       } finally {
-        controller.close();
+        clearTimeout(watchdog);
+        try {
+          controller.close();
+        } catch {}
       }
     },
   });
