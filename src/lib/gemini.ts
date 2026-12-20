@@ -1,13 +1,15 @@
 export const PRIMARY_MODEL = "gemini-4-hydrogen";
 export const FALLBACK_MODEL = "gemini-3.8-flash";
 
-export type ErrorKind = "timeout" | "rate" | "config" | "parse" | "model" | "unknown";
+export type ErrorKind = "timeout" | "rate" | "busy" | "config" | "parse" | "model" | "unknown";
 
 export const MSG = {
   timeout: "This request took longer than expected — please try again. ⏳",
   rate: "Too many requests right now — please wait a moment and retry. 🔄",
+  busy: "The AI model is busy at the moment — we already retried for you. Please try again in a minute. 🔄",
   config: "We couldn't connect to the generator right now — please check setup or retry shortly. 🛠️",
   parse: "The draft came back incomplete — tap retry to finish updating your deck. 🔄",
+  unknown: "Something went wrong while building your deck — please tap retry. 🔄",
 } as const;
 
 export class DeckError extends Error {
@@ -77,11 +79,19 @@ function classify(err: unknown): DeckError {
     return new DeckError(MSG.rate, 429, false, "rate");
   if (status === 408 || status === 504 || /timeout|timed out|deadline|aborted|AbortError/i.test(message))
     return timeoutError();
+  // Provider overload / transient outage: retry, then try the fallback model.
+  if (
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    /"code"\s*:\s*(500|502|503)|UNAVAILABLE|INTERNAL|overloaded|high demand|try again later/i.test(message)
+  )
+    return new DeckError(MSG.busy, 503, true, "busy");
   if (status === 404 || /not found|NOT_FOUND|is not supported/i.test(message))
     return new DeckError(MSG.config, 502, true, "model");
   if (status === 401 || status === 403 || status === 400 || /API key|PERMISSION_DENIED|INVALID_ARGUMENT/i.test(message))
     return new DeckError(MSG.config, 500, status === 400, "config");
-  return new DeckError(MSG.config, 502, false, "unknown");
+  return new DeckError(MSG.unknown, 502, false, "unknown");
 }
 
 export function modelChain(): string[] {
@@ -91,18 +101,33 @@ export function modelChain(): string[] {
   );
 }
 
-/** Runs a task against each configured model until one is available. */
+// One quick retry per model keeps total time inside the 270s watchdog.
+const BUSY_BACKOFF_MS = [2000];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Runs a task against each configured model until one is available.
+ * Transient provider overloads (503/UNAVAILABLE) are retried with a short
+ * backoff on the same model, then the next model in the chain is tried.
+ */
 export async function withModelFallback<T>(
   task: (model: string) => Promise<T>,
 ): Promise<T> {
   let failure: DeckError | null = null;
   for (const model of modelChain()) {
-    try {
-      return await task(model);
-    } catch (err) {
-      failure = describeGeminiError(err);
-      if (!failure.modelUnavailable) break;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await task(model);
+      } catch (err) {
+        failure = describeGeminiError(err);
+        if (failure.kind === "busy" && attempt < BUSY_BACKOFF_MS.length) {
+          await sleep(BUSY_BACKOFF_MS[attempt]);
+          continue;
+        }
+        break;
+      }
     }
+    if (!failure?.modelUnavailable) break;
   }
   throw failure ?? new DeckError("Deck generation failed.");
 }
