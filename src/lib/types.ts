@@ -28,6 +28,8 @@ export interface Fingerprint {
 }
 
 export interface Deck {
+  /** True when the deck was built from source code because the README was missing or sparse. */
+  codeOnly?: boolean;
   title: string;
   tagline: string;
   repoUrl: string;

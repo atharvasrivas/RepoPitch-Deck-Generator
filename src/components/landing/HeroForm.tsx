@@ -18,7 +18,7 @@ export default function HeroForm({ url, onUrlChange, onGenerate, onSample, loadi
           e.preventDefault();
           onGenerate();
         }}
-        className="flex flex-col gap-3 rounded-2xl border-2 border-current bg-white/90 p-3 text-neutral-900 shadow-[6px_6px_0_0_currentColor] sm:flex-row"
+        className="flex flex-col gap-3 rounded-2xl border-2 border-current p-3 shadow-[6px_6px_0_0_var(--rp-frame)] sm:flex-row"
       >
         <label htmlFor="hero-repo" className="sr-only">
           GitHub repository URL
@@ -30,12 +30,12 @@ export default function HeroForm({ url, onUrlChange, onGenerate, onSample, loadi
           value={url}
           onChange={(e) => onUrlChange(e.target.value)}
           placeholder="https://github.com/owner/repo"
-          className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-base outline-none placeholder:text-neutral-500"
+          className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-base outline-none placeholder:text-[var(--rp-muted)]"
         />
         <button
           type="submit"
           disabled={loading || !url.trim()}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-neutral-900 px-6 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--rp-accent)] px-6 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
         >
           {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
           {loading ? "Generating…" : "Generate"}

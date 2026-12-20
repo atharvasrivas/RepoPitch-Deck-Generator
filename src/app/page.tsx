@@ -161,7 +161,14 @@ export default function Home() {
         const fresh = await generateDeck(url, description, setProgress);
         setDeck(fresh);
         saveCached(key, { deck: fresh, themeId, description });
-        setNotice({ kind: "success", text: cached ? MSG_REFRESHED : MSG_READY });
+        setNotice({
+          kind: "success",
+          text: fresh.codeOnly
+            ? "Generated directly from your source code and project structure. 📄"
+            : cached
+              ? MSG_REFRESHED
+              : MSG_READY,
+        });
         if (user) {
           backend
             .upsertDeck({ repoUrl: fresh.repoUrl, themeId, description, deck: fresh, syncedAt: new Date().toISOString() })
@@ -189,6 +196,8 @@ export default function Home() {
         <Landing
           brand="REPOPITCH."
           palette="cobalt"
+          defaultTheme="dark"
+          onPaletteChange={(p) => document.documentElement.style.setProperty("--rp-accent", p.accent)}
           seed={102}
           navCta="Generate"
           nav={[

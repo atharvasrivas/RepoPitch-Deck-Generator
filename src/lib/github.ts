@@ -30,11 +30,16 @@ export interface RepoData extends RepoRef {
   latestCommitSha: string;
   pushedAt: string;
   manifests: { path: string; content: string }[];
+  /** Key source files chosen from the code itself (entry points, routes, schemas, core logic). */
+  sources: { path: string; content: string }[];
 }
 
 const MAX_README_CHARS = 8000;
 const MAX_MANIFEST_CHARS = 3000;
-const MAX_MANIFESTS = 2;
+const MAX_MANIFESTS = 6;
+const MAX_SOURCES = 8;
+const MAX_SOURCE_CHARS = 2500;
+const MAX_SOURCE_BYTES = 60_000;
 const MAX_TREE_DEPTH = 3;
 const MAX_TREE_ENTRIES = 150;
 
@@ -77,6 +82,31 @@ const IGNORED_FILES = new Set([
 
 const BINARY_EXT =
   /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg|pdf|zip|gz|tgz|tar|rar|7z|mp3|mp4|mov|avi|wav|woff2?|ttf|otf|eot|exe|dll|so|dylib|bin|class|jar|pyc|lock|map|min\.js|min\.css)$/i;
+
+const CONFIG_FILE =
+  /^(Dockerfile|docker-compose\.ya?ml|compose\.ya?ml|Makefile|setup\.py|vercel\.json|next\.config\.\w+|vite\.config\.\w+|nuxt\.config\.\w+|astro\.config\.\w+|svelte\.config\.\w+|webpack\.config\.\w+|tailwind\.config\.\w+|manage\.py|main\.tf|Procfile)$/i;
+
+const SOURCE_EXT = /\.(ts|tsx|js|jsx|mjs|py|go|rs|java|kt|rb|php|cs|swift|dart|scala|vue|svelte|sql|prisma|graphql|proto|c|cpp|h)$/i;
+const SOURCE_SKIP =
+  /(^|\/)(node_modules|dist|build|out|target|vendor|coverage|\.next|migrations?|__tests__|tests?|spec|e2e|fixtures?|mocks?|stories|docs?|examples?|public|static|assets)(\/|$)|\.(test|spec|stories|min|d|generated|config)\.|\.min\.|\.d\.ts$|(^|\/)(setup|jest\.setup|conftest)\./i;
+
+/** Higher score = more informative for describing what the code does. */
+function scoreSource(path: string, size: number): number {
+  const parts = path.split("/");
+  const name = parts[parts.length - 1].toLowerCase();
+  const stem = name.replace(/\.[^.]+$/, "");
+  const lower = path.toLowerCase();
+  let score = 0;
+  if (/^(index|main|app|server|cli|__main__|__init__|lib|mod|program|application|root|layout|page|handler)$/.test(stem)) score += 5;
+  if (/(^|\/)(api|routes?|controllers?|handlers?|endpoints?|resolvers?|views)(\/|$)|\/route\.\w+$|pages\/api/.test(lower)) score += 6;
+  if (/(schema|models?|entities|types?|prisma|db|database|store)\b/.test(lower)) score += 4;
+  if (/(^|\/)(core|services?|lib|engine|pipeline|domain|agents?|workers?|utils?)(\/|$)/.test(lower)) score += 3;
+  if (/(^|\/)(components?|ui)(\/|$)/.test(lower)) score += 1;
+  score -= Math.max(0, parts.length - 2) * 1.2; // prefer shallow files
+  if (size < 400) score -= 3; // trivial re-exports and stubs
+  if (size > 30_000) score -= 2;
+  return score;
+}
 
 const MANIFEST_PRIORITY = [
   "package.json",
@@ -254,39 +284,64 @@ export async function fetchRepoData(repoUrl: string): Promise<RepoData> {
 
   let tree: string[] = [];
   let rootFiles: string[] = [];
+  let blobs: { path: string; size: number }[] = [];
   if (treeRes) {
     const treeJson = await treeRes.json();
-    const entries: { path: string; type: string }[] = treeJson.tree ?? [];
+    const entries: { path: string; type: string; size?: number }[] = treeJson.tree ?? [];
     tree = filterTree(entries);
     rootFiles = entries
       .filter((e) => e.type === "blob" && !e.path.includes("/"))
       .map((e) => e.path);
+    blobs = entries
+      .filter((e): e is { path: string; type: string; size?: number } => e.type === "blob")
+      .map((e) => ({ path: e.path, size: e.size ?? 0 }));
   }
 
   const readme = readmeRes
     ? (await readmeRes.text()).slice(0, MAX_README_CHARS)
     : "";
 
-  const manifestPaths = MANIFEST_PRIORITY.filter((p) =>
-    rootFiles.includes(p),
-  ).slice(0, MAX_MANIFESTS);
+  const manifestPaths = [
+    ...MANIFEST_PRIORITY.filter((p) => rootFiles.includes(p)),
+    ...rootFiles.filter((f) => CONFIG_FILE.test(f) && !MANIFEST_PRIORITY.includes(f)),
+    ...blobs.map((b) => b.path).filter((p) => /^prisma\/schema\.prisma$|^(src\/)?(db|database)\/schema\.\w+$/.test(p)),
+  ].slice(0, MAX_MANIFESTS);
 
-  const manifests = (
-    await Promise.all(
-      manifestPaths.map(async (path) => {
-        const res = await gh(
-          `/repos/${owner}/${repo}/contents/${path}?ref=${encodeURIComponent(branch)}`,
-          "application/vnd.github.raw+json",
-          { optional: true },
-        );
-        if (!res) return null;
-        return {
-          path,
-          content: (await res.text()).slice(0, MAX_MANIFEST_CHARS),
-        };
-      }),
+  // Code first: pick the most informative source files from the repository itself.
+  const sourcePaths = blobs
+    .filter(
+      (b) =>
+        SOURCE_EXT.test(b.path) &&
+        !SOURCE_SKIP.test(b.path) &&
+        !b.path.split("/").some((p) => IGNORED_DIRS.has(p)) &&
+        !manifestPaths.includes(b.path) &&
+        b.size > 0 &&
+        b.size <= MAX_SOURCE_BYTES,
     )
-  ).filter((m): m is { path: string; content: string } => m !== null);
+    .map((b) => ({ path: b.path, score: scoreSource(b.path, b.size) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_SOURCES)
+    .map((b) => b.path);
+
+  const rawFile = async (path: string, max: number) => {
+    try {
+      const res = await fetch(
+        `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${path.split("/").map(encodeURIComponent).join("/")}`,
+        { signal: AbortSignal.timeout(8000) },
+      );
+      if (!res.ok) return null;
+      return { path, content: (await res.text()).slice(0, max) };
+    } catch {
+      return null;
+    }
+  };
+  const sources = (await Promise.all(sourcePaths.map((p) => rawFile(p, MAX_SOURCE_CHARS)))).filter(
+    (s): s is { path: string; content: string } => s !== null,
+  );
+
+  const manifests = (await Promise.all(manifestPaths.map((p) => rawFile(p, MAX_MANIFEST_CHARS)))).filter(
+    (m): m is { path: string; content: string } => m !== null,
+  );
 
   return {
     owner,
@@ -304,6 +359,7 @@ export async function fetchRepoData(repoUrl: string): Promise<RepoData> {
     latestCommitSha,
     pushedAt: meta.pushed_at ?? "",
     manifests,
+    sources,
   };
 }
 

@@ -92,7 +92,13 @@ function buildPrompt(repo: RepoData, description: string): string {
     .map((m) => `--- ${m.path} ---\n${m.content}`)
     .join("\n\n");
 
+  const sources = repo.sources
+    .map((m) => `--- ${m.path} ---\n${m.content}`)
+    .join("\n\n");
+
   return `${SLIDE_PLAN}
+
+CODE-FIRST RULE: Base every slide on the folder structure, manifests and source files below. Name real modules, routes, components, tables and dependencies you can see; the architecture diagram must use those real names. Treat the README only as optional background and never invent features that the code does not show. If there is no README, the code alone must carry the deck.
 
 AUTHOR'S DESCRIPTION OF THE PROJECT:
 ${description || "(none provided)"}
@@ -109,10 +115,13 @@ Topics: ${repo.topics.join(", ") || "(none)"}
 FOLDER STRUCTURE (filtered, up to 3 levels)
 ${repo.tree.join("\n") || "(unavailable)"}
 
-DEPENDENCY MANIFESTS
+DEPENDENCY MANIFESTS AND CONFIG
 ${manifests || "(none found)"}
 
-README (truncated)
+KEY SOURCE FILES (the primary evidence of what this project does)
+${sources || "(none could be read)"}
+
+README (optional extra context; may be missing or sparse)
 ${repo.readme || "(no README found)"}`;
 }
 
@@ -156,6 +165,7 @@ function normaliseDeck(raw: unknown, repo: RepoData): Deck {
           .slice(0, 10)
       : [],
     slides,
+    codeOnly: repo.readme.trim().length < 200,
     fingerprint: {
       repoUrl: repo.url,
       defaultBranch: repo.defaultBranch,

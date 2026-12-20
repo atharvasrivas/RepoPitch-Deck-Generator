@@ -1,24 +1,17 @@
+// RepoPitch landing shell, adapted from a bubble-poster landing-page template.
+// Dark mode only. Sections: hero (with a slot for the URL form), how it works,
+// feature projects, a generator slot and a footer. Four accent palettes ship
+// (cobalt, mint, violet, amber) and bubbles pop when clicked.
+
 "use client"
 
-// Astro Association Template — a complete landing page for an astronomy club,
-// set like a Swiss space poster: a giant wordmark filled with confetti
-// bubbles, a compass-ring logo whose arrow follows the pointer, a bubble band
-// with the mark knocked out of it, crossing ribbons over oversized type,
-// projects, observation nights with a live moon-phase widget, membership with
-// a personalised member card, and a bubble-band footer — all inside a
-// periwinkle frame.
-//
-// The bubbles are a seeded canvas field: they drift, scatter from the pointer
-// and pop when clicked. Four palettes ship (cobalt, aurora, nebula, solar),
-// switchable from the nav, or pass your own.
-//
 // Every picture is drawn in this file (canvas + SVG). Nothing loads at runtime.
 import * as React from "react"
 
 /* ------------------------------------------------------------------ types */
 
-export type AstroNavLink = { label: string; /** A section key ("mission") or any href. */ target: string }
-export type AstroPalette = {
+export type LpNavLink = { label: string; /** A section key ("mission") or any href. */ target: string }
+export type LpPalette = {
   name: string
   /** Type, buttons, rules. */
   accent: string
@@ -27,8 +20,8 @@ export type AstroPalette = {
   /** Bubble colours. The first is the ground the others sit on. */
   colors: string[]
 }
-export type AstroPaletteName = "cobalt" | "aurora" | "nebula" | "solar"
-export type AstroHero = {
+export type LpPaletteName = "cobalt" | "mint" | "violet" | "amber"
+export type LpHero = {
   /** The bubble-filled wordmark. Short words read best. */
   wordmark: string
   issue: string
@@ -41,8 +34,8 @@ export type AstroHero = {
   /** Under the wordmark. Empty hides it. */
   hint: string
 }
-export type AstroStat = { value: string; label: string }
-export type AstroMission = {
+export type LpStat = { value: string; label: string }
+export type LpMission = {
   /** White type on the bubble band. `\n` breaks the line. */
   bandTitle: string
   kicker: string
@@ -50,9 +43,9 @@ export type AstroMission = {
   meta: string[]
   title: string
   body: string
-  stats: AstroStat[]
+  stats: LpStat[]
 }
-export type AstroProject = {
+export type LpProject = {
   code: string
   title: string
   summary: string
@@ -64,7 +57,7 @@ export type AstroProject = {
   goal?: string
   cta?: string
 }
-export type AstroProjects = {
+export type LpProjects = {
   /** Oversized type behind the ribbons. `\n` breaks the line. */
   title: string
   issue: string
@@ -73,21 +66,21 @@ export type AstroProjects = {
   body: string
   heading: string
 }
-export type AstroNight = {
+export type LpNight = {
   /** ISO date, "2026-11-14". */
   date: string
   time: string
   title: string
   place: string
-  /** Filter chip: "Star party", "Talk", ... */
+  /** Filter chip: "Meetup", "Talk", ... */
   kind: string
   /** What to look at. */
   target: string
   seats?: number
   going?: number
 }
-export type AstroTier = { name: string; price: string; period?: string; blurb: string; perks: string[]; featured?: boolean }
-export type AstroJoin = {
+export type LpTier = { name: string; price: string; period?: string; blurb: string; perks: string[]; featured?: boolean }
+export type LpJoin = {
   tag: string
   title: string
   body: string
@@ -97,37 +90,37 @@ export type AstroJoin = {
   /** `{name}` is replaced with the member's first name. */
   success: string
 }
-export type AstroFooter = { bandTitle: string; tagline: string; credit: string; links: { label: string; href: string }[] }
-export type AstroMember = { name: string; email: string; tier: string; number: string }
+export type LpFooter = { bandTitle: string; tagline: string; credit: string; links: { label: string; href: string }[] }
+export type LpMember = { name: string; email: string; tier: string; number: string }
 
-export type AstroAssociationTemplateProps = {
+export type LandingShellProps = {
   /** Shown in the nav and on the member card. */
   brand?: string
-  nav?: AstroNavLink[]
+  nav?: LpNavLink[]
   navCta?: string
-  hero?: Partial<AstroHero>
-  mission?: Partial<AstroMission>
-  projects?: AstroProject[]
-  projectsCopy?: Partial<AstroProjects>
+  hero?: Partial<LpHero>
+  mission?: Partial<LpMission>
+  projects?: LpProject[]
+  projectsCopy?: Partial<LpProjects>
   nightsTag?: string
   nightsTitle?: string
-  nights?: AstroNight[]
-  tiers?: AstroTier[]
-  join?: Partial<AstroJoin>
-  footer?: Partial<AstroFooter>
+  nights?: LpNight[]
+  tiers?: LpTier[]
+  join?: Partial<LpJoin>
+  footer?: Partial<LpFooter>
   /** A preset name or your own palette. */
-  palette?: AstroPaletteName | AstroPalette
+  palette?: LpPaletteName | LpPalette
   /** Swatches in the nav that let visitors re-colour the page. */
   paletteSwitcher?: boolean
-  onPaletteChange?: (palette: AstroPalette) => void
+  onPaletteChange?: (palette: LpPalette) => void
   /** Starting arrangement of every bubble field. Any integer. */
   seed?: number
   onPop?: (total: number) => void
   onNavCta?: () => void
-  onContribute?: (project: AstroProject) => void
-  onRsvp?: (night: AstroNight, going: boolean) => void
+  onContribute?: (project: LpProject) => void
+  onRsvp?: (night: LpNight, going: boolean) => void
   /** A rejected promise shows an error. */
-  onJoin?: (member: AstroMember) => void | Promise<unknown>
+  onJoin?: (member: LpMember) => void | Promise<unknown>
   /** The day the sky widget opens on. Defaults to today. */
   skyDate?: string | Date
   fonts?: { display?: string; body?: string; mono?: string }
@@ -328,125 +321,77 @@ function unwrapAngle(prev: number, next: number): number {
 
 /* ---------------------------------------------------------------- palettes */
 
-const PALETTES: Record<AstroPaletteName, AstroPalette> = {
+const PALETTES: Record<LpPaletteName, LpPalette> = {
   cobalt: {
     name: "Cobalt",
     accent: "#2233ff",
     frame: "#8d9cff",
     colors: ["#2f47ff", "#1a2cff", "#3d63ff", "#1e88ff", "#27b4f5", "#12d0ff", "#1fe3c0", "#41ef96", "#7f93ff", "#b5c3ff", "#dfe6ff", "#0f1fc4", "#5a46ff"],
   },
-  aurora: {
-    name: "Aurora",
+  mint: {
+    name: "Mint",
     accent: "#00876a",
     frame: "#86dcc2",
     colors: ["#00a884", "#007a63", "#00c49a", "#25e0a7", "#7ef5c4", "#00b3c7", "#1f8fff", "#a8f0d8", "#d9fff1", "#00594a", "#5be37f", "#c6f86a"],
   },
-  nebula: {
-    name: "Nebula",
+  violet: {
+    name: "Violet",
     accent: "#6a22ff",
     frame: "#c3a8ff",
     colors: ["#6f3cff", "#4b1fd6", "#8f5bff", "#c04dff", "#ff4fd2", "#ff8ad9", "#3d6bff", "#b8a4ff", "#ead9ff", "#2a118f", "#ff6f91", "#7cd3ff"],
   },
-  solar: {
-    name: "Solar",
+  amber: {
+    name: "Amber",
     accent: "#e23d00",
     frame: "#ffb48c",
     colors: ["#ff5a1f", "#e23d00", "#ff7a00", "#ffa400", "#ffd23f", "#ff3d6e", "#ff8f6b", "#ffe08a", "#fff1cc", "#b52a00", "#ff5fa2", "#ffc2a1"],
   },
 }
-const PALETTE_ORDER: AstroPaletteName[] = ["cobalt", "aurora", "nebula", "solar"]
+const PALETTE_ORDER: LpPaletteName[] = ["cobalt", "mint", "violet", "amber"]
 const SECTION_KEYS = ["home", "mission", "projects", "nights", "join"]
 
 /* ---------------------------------------------------------------- defaults */
 
-const D_NAV: AstroNavLink[] = [
-  { label: "Mission", target: "mission" },
-  { label: "Projects", target: "projects" },
-  { label: "Nights", target: "nights" },
-  { label: "Join", target: "join" },
+const D_NAV: LpNavLink[] = [
+  { label: "Home", target: "home" },
+  { label: "How it works", target: "mission" },
+  { label: "Features", target: "projects" },
 ]
 
-const D_HERO: AstroHero = {
-  wordmark: "Astro",
-  issue: "#102",
-  title: "ASTRO.\nASSOCiATION",
-  blurb:
-    "Interplanetary exploration can be carried out by many means, from spacecraft and telescopes to a folding chair in a dark field. We do the last part together, every clear night.",
-  credit: "Astro Association · Project designed by its members",
-  primaryCta: "Join the association",
-  secondaryCta: "Tonight's sky",
-  hint: "Click the bubbles. They pop.",
+const D_HERO: LpHero = {
+  wordmark: "Pitch",
+  issue: "8 slides",
+  title: "REPO\nPiTCH",
+  blurb: "RepoPitch reads your actual repository structure, source files and dependencies to turn any project into an 8-slide deck, ready to present or export.",
+  credit: "RepoPitch · Free for public repositories",
+  primaryCta: "Generate a deck",
+  secondaryCta: "How it works",
+  hint: "Pop a bubble or two.",
 }
 
-const D_MISSION: AstroMission = {
-  bandTitle: "ASTRO.\nASSOCiATION",
-  kicker: "ASTRO. ASSOCIATION PROJECT",
-  meta: ["Astro. Association project", "#102 daily design", "Designed by members"],
-  title: "A club for people who keep looking up.",
-  body:
-    "We are amateurs in the old sense of the word: we do it for love. Members share telescopes, drive each other to dark sites, log what they see and turn it into open data that real observatories use. No experience needed — just curiosity and a warm coat.",
+const D_MISSION: LpMission = {
+  bandTitle: "REPO\nPiTCH",
+  kicker: "FROM GITHUB LINK TO PRESENTATION",
+  meta: ["Paste a link", "Pick a theme", "Present or export"],
+  title: "Read the code. Draft the deck. Present in minutes.",
+  body: "RepoPitch analyzes your repository and drafts a story-shaped deck with architecture diagrams and speaker notes.",
   stats: [
-    { value: "1,840+", label: "Members" },
-    { value: "312", label: "Nights logged" },
-    { value: "48,600", label: "Objects catalogued" },
-    { value: "27", label: "Countries" },
+    { value: "8", label: "Slides per deck" },
+    { value: "6", label: "Themes" },
+    { value: "2", label: "Export formats" },
   ],
 }
 
-const D_PROJECTS: AstroProject[] = [
-  {
-    code: "#099",
-    title: "Dark-Sky Census",
-    summary: "Members measure how bright the night is above their own street.",
-    detail:
-      "A pocket meter, a free app and ten minutes after midnight. Every reading lands on a public map that city planners and lighting engineers use to argue for darker streets.",
-    status: "ongoing",
-    progress: 0.74,
-    goal: "7,412 of 10,000 readings",
-    cta: "Log a reading",
-  },
-  {
-    code: "#100",
-    title: "Lunar Sketchbook",
-    summary: "One crater a night, drawn by hand at the eyepiece.",
-    detail:
-      "Two hundred and twelve pencil drawings of the terminator, bound into a printed atlas. The book is sold out; the scans are free to download from the archive.",
-    status: "archived",
-    progress: 1,
-    goal: "212 drawings published",
-    cta: "Browse the atlas",
-  },
-  {
-    code: "#101",
-    title: "Meteor Radio Watch",
-    summary: "Listening for meteors through the clouds with home-built receivers.",
-    detail:
-      "Fourteen stations count forward-scatter echoes from a distant broadcast transmitter, day and night, rain or shine. Build kits are lent out from the club library.",
-    status: "ongoing",
-    progress: 0.42,
-    goal: "6 of 14 stations online this month",
-    cta: "Borrow a kit",
-  },
-  {
-    code: "#102",
-    title: "All Can Be Found",
-    summary: "The daily design project: one object, one poster, every day.",
-    detail:
-      "Pitch a planet, a nebula or a lost probe. Each day a member designs its poster, and every poster ships with the coordinates to find the real thing in the sky.",
-    status: "open",
-    progress: 0.1,
-    goal: "Open call — 102 posters so far",
-    cta: "Pitch an object",
-  },
+const D_PROJECTS: LpProject[] = [
+  { code: "#01", title: "Architecture diagrams", summary: "Diagrams drawn from your real modules and routes.", detail: "Mermaid diagrams render in every theme.", status: "open", progress: 1, goal: "Included on every deck", cta: "Try it" },
 ]
 
-const D_PROJECTS_COPY: AstroProjects = {
-  title: "ASTRO\nASSOCiATION",
-  issue: "102",
-  ribbonText: "astro. association",
-  heading: "Projects, numbered like issues.",
-  body:
-    "Interplanetary exploration projects can be carried out using a variety of means and equipment. They require a large amount of patient observation, and they require international cooperation and joint efforts.",
+const D_PROJECTS_COPY: LpProjects = {
+  title: "WHAT YOU\nGET",
+  issue: "01",
+  ribbonText: "repopitch",
+  heading: "Everything a repo pitch needs.",
+  body: "RepoPitch reads your actual repository structure, source files, and dependencies to turn any project into an 8-slide deck, ready to present or export.",
 }
 
 function inDays(n: number): string {
@@ -455,47 +400,25 @@ function inDays(n: number): string {
   return isoDay(d)
 }
 
-const D_NIGHTS: AstroNight[] = [
-  { date: inDays(4), time: "20:30", title: "Saturn & the autumn sky", place: "Hilltop field, north gate", kind: "Star party", target: "Saturn's rings", seats: 40, going: 27 },
-  { date: inDays(9), time: "19:00", title: "How to read a star chart", place: "Library annex, room 2", kind: "Workshop", target: "Planisphere basics", seats: 18, going: 15 },
-  { date: inDays(16), time: "21:00", title: "Deep-sky marathon", place: "Dark site, 40 min drive", kind: "Star party", target: "Andromeda galaxy", seats: 24, going: 9 },
-  { date: inDays(23), time: "19:30", title: "What the probes found", place: "Town hall auditorium", kind: "Talk", target: "Outer-planet missions", seats: 120, going: 64 },
-  { date: inDays(30), time: "22:00", title: "Meteor shower watch", place: "Hilltop field, north gate", kind: "Star party", target: "Peak hour radiant", seats: 60, going: 31 },
-]
+const D_NIGHTS: LpNight[] = []
 
-const D_TIERS: AstroTier[] = [
-  { name: "Stargazer", price: "Free", blurb: "For the curious.", perks: ["Monthly sky notes", "Public star parties", "Members' forum"] },
-  {
-    name: "Observer",
-    price: "€6",
-    period: "/mo",
-    blurb: "For regulars at the eyepiece.",
-    perks: ["Everything in Stargazer", "Telescope lending library", "Dark-site trips", "Project #102 access"],
-    featured: true,
-  },
-  { name: "Patron", price: "€18", period: "/mo", blurb: "Keeps the domes open.", perks: ["Everything in Observer", "Your name on the dome wall", "Astrophoto workshops", "Two guest passes"] },
-]
+const D_TIERS: LpTier[] = [{ name: "Free", price: "Free", blurb: "Unlimited public repositories.", perks: ["8-slide decks", "PDF and PPTX export"] }]
 
-const D_JOIN: AstroJoin = {
-  tag: "Membership",
-  title: "Get your card. Find everything.",
-  body: "Pick a tier, type your name and watch your card print. You can change tiers any time.",
+const D_JOIN: LpJoin = {
+  tag: "Account",
+  title: "Save your decks.",
+  body: "Create an account to keep every deck on your dashboard.",
   namePlaceholder: "Your name",
   emailPlaceholder: "you@domain.com",
-  button: "Print my card",
-  success: "Welcome aboard, {name}. Your card is in your inbox.",
+  button: "Create account",
+  success: "Welcome, {name}.",
 }
 
-const D_FOOTER: AstroFooter = {
-  bandTitle: "ASTRO.\nASSOCiATION",
-  tagline: "ALL WE CAN FOUND.  ALL CAN BE FOUND.",
-  credit: "AASS. PROJECT · DESIGNED BY ITS MEMBERS",
-  links: [
-    { label: "Newsletter", href: "#" },
-    { label: "Archive", href: "#" },
-    { label: "Press kit", href: "#" },
-    { label: "Contact", href: "#" },
-  ],
+const D_FOOTER: LpFooter = {
+  bandTitle: "REPO\nPiTCH",
+  tagline: "PASTE A REPO.  PRESENT THE STORY.",
+  credit: "REPOPITCH · FREE FOR PUBLIC REPOS",
+  links: [{ label: "Generator", href: "#generator" }],
 }
 
 const FONT_DISPLAY = '"Poppins","Montserrat","Gilroy","Avenir Next","Century Gothic","Futura",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
@@ -1395,7 +1318,7 @@ function Marquee({ text, reverse, duration = 26, big }: { text: string; reverse?
 
 /* ----------------------------------------------------------------- template */
 
-export default function AstroAssociationTemplate({
+export default function LandingShell({
   brand = "ASTRO.",
   nav = D_NAV,
   navCta = "Join",
@@ -1403,8 +1326,8 @@ export default function AstroAssociationTemplate({
   mission,
   projects = D_PROJECTS,
   projectsCopy,
-  nightsTag = "Observation nights",
-  nightsTitle = "Clear skies, together.",
+  nightsTag = "Events",
+  nightsTitle = "Coming up.",
   nights = D_NIGHTS,
   tiers = D_TIERS,
   join,
@@ -1428,7 +1351,7 @@ export default function AstroAssociationTemplate({
   heroSlot,
   navEnd,
   main,
-}: AstroAssociationTemplateProps) {
+}: LandingShellProps) {
   const uid = "aa" + React.useId().replace(/[^a-zA-Z0-9]/g, "")
   const reduced = useReducedMotion()
   const H = { ...D_HERO, ...hero }
@@ -1447,40 +1370,16 @@ export default function AstroAssociationTemplate({
     const list = PALETTE_ORDER.map((k) => PALETTES[k])
     return typeof palette === "string" ? list : [palette, ...list]
   }, [palKey])
-  const pickPalette = (p: AstroPalette) => {
+  const pickPalette = (p: LpPalette) => {
     setPal(p)
     onPaletteChange?.(p)
   }
   const colors = pal.colors.length ? pal.colors : PALETTES.cobalt.colors
 
   /* theme: "system" follows the host's .dark class first, then the OS */
-  const [theme, setTheme] = React.useState((defaultTheme === "dark" ? "dark" : "light") as Theme)
+  const [theme, setTheme] = React.useState("dark" as Theme)
   const [themeTouched, setThemeTouched] = React.useState(false)
-  React.useEffect(() => {
-    if (defaultTheme !== "system" || themeTouched) return
-    const read = () =>
-      setTheme(
-        document.documentElement.classList.contains("dark") ||
-          (typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches)
-          ? "dark"
-          : "light",
-      )
-    read()
-    const mo = new MutationObserver(read)
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
-    const mq = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null
-    mq?.addEventListener?.("change", read)
-    return () => {
-      mo.disconnect()
-      mq?.removeEventListener?.("change", read)
-    }
-  }, [defaultTheme, themeTouched])
-  const toggleTheme = () => {
-    const next: Theme = theme === "dark" ? "light" : "dark"
-    setThemeTouched(true)
-    setTheme(next)
-    onThemeChange?.(next)
-  }
+
 
   /* sections + nav */
   const sections = React.useRef({} as Record<string, HTMLElement | null>)
@@ -1585,7 +1484,7 @@ export default function AstroAssociationTemplate({
   const [kind, setKind] = React.useState("All")
   const [going, setGoing] = React.useState({} as Record<string, boolean>)
   const shown = nights.map((n, i) => ({ n, i })).filter(({ n }) => kind === "All" || n.kind === kind)
-  const toggleRsvp = (n: AstroNight, i: number) => {
+  const toggleRsvp = (n: LpNight, i: number) => {
     const key = n.date + i
     const next = !going[key]
     setGoing((g) => ({ ...g, [key]: next }))
@@ -1618,7 +1517,7 @@ export default function AstroAssociationTemplate({
     setStatus("loading")
     setMsg("Printing your card…")
     try {
-      const member: AstroMember = { name: name.trim(), email: email.trim(), tier: chosen?.name ?? "", number }
+      const member: LpMember = { name: name.trim(), email: email.trim(), tier: chosen?.name ?? "", number }
       if (onJoin) await onJoin(member)
       else await new Promise((r) => setTimeout(r, 900))
       setStatus("done")
@@ -1665,7 +1564,7 @@ export default function AstroAssociationTemplate({
     "--aa-mono": fonts?.mono ?? FONT_MONO,
   } as React.CSSProperties
 
-  const navLink = (l: AstroNavLink, i: number) => {
+  const navLink = (l: LpNavLink, i: number) => {
     const internal = SECTION_KEYS.includes(l.target)
     return (
       <a
@@ -1715,9 +1614,6 @@ export default function AstroAssociationTemplate({
             </nav>
             <div className="aa-nav-end">
               {swatchRow}
-              <button type="button" className="aa-icon" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
-                <ThemeIcon dark={theme === "dark"} />
-              </button>
               {navEnd}
               <button type="button" className="aa-btn aa-btn-solid" onClick={navCtaClick}>
                 {navCta}
@@ -1982,9 +1878,6 @@ export default function AstroAssociationTemplate({
               </nav>
             )}
             <div className="aa-foot-end">
-              <button type="button" className="aa-icon" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
-                <ThemeIcon dark={theme === "dark"} />
-              </button>
               <a href="#home" className="aa-toggle" onClick={go("home")}>
                 Back to top ↑
               </a>

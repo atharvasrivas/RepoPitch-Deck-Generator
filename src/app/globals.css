@@ -1,25 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  /* RepoPitch design tokens, shared by the landing page and every other route. */
-  --rp-accent: #2233ff;
-  --rp-accent-strong: #1424d6;
-  --rp-frame: #8d9cff;
-  --rp-paper: #ffffff;
-  --rp-ink: #0b0c16;
-  --rp-soft: #2b2e45;
-  --rp-muted: #6b7090;
-  --rp-card: #f5f6ff;
-  --rp-line: color-mix(in srgb, var(--rp-accent) 16%, transparent);
-  --rp-shadow: 4px 4px 0 0 var(--rp-ink);
+  /* RepoPitch design tokens (dark only), shared by the landing page and every other route. */
+  color-scheme: dark;
+  --rp-accent: #6b7bff;
+  --rp-accent-strong: #5263f0;
+  --rp-frame: #2a3070;
+  --rp-paper: #060821;
+  --rp-ink: #f2f4ff;
+  --rp-soft: #c8cdf2;
+  --rp-muted: #8a90bd;
+  --rp-card: #0c1033;
+  --rp-line: color-mix(in srgb, #8d9cff 22%, transparent);
+  --rp-shadow: 4px 4px 0 0 var(--rp-frame);
   --rp-radius: 14px;
   --rp-font: "Poppins", "Montserrat", "Avenir Next", "Century Gothic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --background: var(--rp-paper);
   --foreground: var(--rp-ink);
 }
 
-/* Pages are always light; the dark: utilities only apply inside an explicit dark scope. */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* The site is always dark: dark: utilities always apply. */
+@custom-variant dark (&:where(*));
+
+/* Light-only utilities used by older components read from the dark tokens. */
+.bg-white, [class*="bg-white/"] { background-color: var(--rp-card); }
+.bg-neutral-50, .bg-neutral-100 { background-color: color-mix(in srgb, var(--rp-card) 80%, white 6%); }
+.text-neutral-900, .text-neutral-800 { color: var(--rp-ink); }
+.text-neutral-600, .text-neutral-500 { color: var(--rp-muted); }
+.border-neutral-200, .border-neutral-300 { border-color: var(--rp-line); }
+select, input, textarea { color: var(--rp-ink); }
+::placeholder { color: var(--rp-muted); }
 
 @theme inline {
   --color-background: var(--background);
@@ -27,8 +37,6 @@
   --color-blue-500: var(--rp-accent);
   --color-blue-600: var(--rp-accent);
   --color-blue-700: var(--rp-accent-strong);
-  --color-neutral-50: var(--rp-card);
-  --color-neutral-900: var(--rp-ink);
   --font-sans: var(--rp-font);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -47,8 +55,8 @@ body {
 }
 .aa-root { border: 0 !important; }
 .rp-surface {
-  background: var(--rp-paper);
-  border: 2px solid var(--rp-ink);
+  background: var(--rp-card);
+  border: 2px solid var(--rp-frame);
   border-radius: var(--rp-radius);
   box-shadow: var(--rp-shadow);
 }
