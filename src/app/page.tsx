@@ -53,6 +53,9 @@ export default function Home() {
   const [description, setDescription] = useState("");
   const [themeId, setThemeId] = useState<ThemeId>(DEFAULT_THEME);
   const [deck, setDeck] = useState<Deck | null>(null);
+  const [undoDeck, setUndoDeck] = useState<Deck | null>(null);
+  const [revised, setRevised] = useState<number[]>([]);
+  const [focus, setFocus] = useState<{ slide: number; nonce: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<Progress>({ stage: "reading", slides: 0 });
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -102,7 +105,8 @@ export default function Home() {
   const savedForDeck =
     user && saved && deck && repoKey(saved.repoUrl) === repoKey(deck.repoUrl) ? saved : null;
 
-  function applyRevision(next: Deck) {
+  /** Shows a deck and writes it to the local cache and, when signed in, the saved copy. */
+  function commitDeck(next: Deck) {
     setDeck(next);
     const key = repoKey(next.repoUrl);
     if (key) saveCached(key, { deck: next, themeId, description });
@@ -112,6 +116,22 @@ export default function Home() {
         .then(setSaved)
         .catch(() => {});
     }
+  }
+
+  function applyRevision(next: Deck, changed: number[]) {
+    // Keep the previous version (one step) so the change can be undone.
+    if (deck) setUndoDeck(deck);
+    commitDeck(next);
+    setRevised(changed);
+    if (changed.length) setFocus((f) => ({ slide: changed[0], nonce: (f?.nonce ?? 0) + 1 }));
+  }
+
+  function undoRevision() {
+    if (!undoDeck) return;
+    commitDeck(undoDeck);
+    setUndoDeck(null);
+    setRevised([]);
+    setNotice({ kind: "success", text: "Your previous version is back. ✅" });
   }
 
   const theme = getTheme(themeId);
@@ -129,6 +149,8 @@ export default function Home() {
 
     busy.current = true;
     setNotice(null);
+    setUndoDeck(null);
+    setRevised([]);
     const cached = loadCached(key);
 
     try {
@@ -357,11 +379,14 @@ export default function Home() {
               key={deck.fingerprint?.generatedAt ?? deck.repoUrl}
               deck={deck}
               theme={theme}
+              focus={focus}
+              changed={revised}
               footer={({ active }) => (
                 <RevisionBox
                   deck={deck}
                   active={active}
                   onDeckChange={applyRevision}
+                  onUndo={undoDeck && undoDeck.repoUrl === deck.repoUrl ? undoRevision : undefined}
                   onNotice={setNotice}
                 />
               )}

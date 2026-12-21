@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Loader2, MessageSquarePlus } from "lucide-react";
+import { ChevronDown, Loader2, MessageSquarePlus, Undo2 } from "lucide-react";
 import { reviseDeck } from "@/lib/client/revise";
 import { backend } from "@/lib/backend";
 import type { Deck } from "@/lib/types";
@@ -11,7 +11,9 @@ interface Props {
   deck: Deck;
   /** 0-based index of the slide being viewed. */
   active: number;
-  onDeckChange: (deck: Deck) => void;
+  onDeckChange: (deck: Deck, changed: number[]) => void;
+  /** Restores the deck from before the last applied change; absent when there is nothing to undo. */
+  onUndo?: () => void;
   onNotice: (n: NoticeState) => void;
 }
 
@@ -21,7 +23,7 @@ const EXAMPLES = [
   "Shorten the talking points",
 ];
 
-export default function RevisionBox({ deck, active, onDeckChange, onNotice }: Props) {
+export default function RevisionBox({ deck, active, onDeckChange, onUndo, onNotice }: Props) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,14 +38,8 @@ export default function RevisionBox({ deck, active, onDeckChange, onNotice }: Pr
     try {
       const result = await reviseDeck(deck, text, active + 1);
       if (result.supported) {
-        onDeckChange(result.deck);
-        onNotice({
-          kind: "success",
-          text:
-            result.changed.length === 1
-              ? "Slide updated based on your note. ✅"
-              : "Changes applied across your deck. ✅",
-        });
+        onDeckChange(result.deck, result.changed);
+        onNotice({ kind: "success", text: result.message });
         setNote("");
       } else {
         void backend
@@ -92,7 +88,7 @@ export default function RevisionBox({ deck, active, onDeckChange, onNotice }: Pr
       {open && (
         <form onSubmit={submit} className="rp-fade-up space-y-3 border-t border-neutral-200 px-4 py-4 dark:border-neutral-800">
           <label htmlFor="revise-note" className="block text-sm text-neutral-600 dark:text-neutral-400">
-            Describe the edit in plain English. It applies to slide {active + 1} unless you name another.
+            Describe the edit in plain English. We pick the right slide(s) from your topic, or use slide {active + 1} if it&apos;s unclear.
           </label>
           <textarea
             id="revise-note"
@@ -128,6 +124,18 @@ export default function RevisionBox({ deck, active, onDeckChange, onNotice }: Pr
             {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
             {busy ? "Applying…" : "Apply change"}
           </button>
+          {onUndo && !busy && (
+            <button
+              type="button"
+              onClick={() => {
+                onUndo();
+                setAlt(null);
+              }}
+              className="ml-2 inline-flex items-center gap-2 rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            >
+              <Undo2 size={15} aria-hidden="true" /> Undo last change
+            </button>
+          )}
         </form>
       )}
     </div>

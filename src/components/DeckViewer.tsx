@@ -12,6 +12,10 @@ interface Props {
   theme: Theme;
   /** Rendered below the talking points, with the active slide number. */
   footer?: (ctx: { active: number }) => ReactNode;
+  /** Jump to a slide (1-based); a new nonce triggers a new jump. */
+  focus?: { slide: number; nonce: number } | null;
+  /** Slide numbers to mark as just updated. */
+  changed?: number[];
 }
 
 const ghost =
@@ -24,12 +28,21 @@ function readTime(text: string): string {
   return secs >= 60 ? `~${Math.round(secs / 60)} min` : `~${secs} sec`;
 }
 
-export default function DeckViewer({ deck, theme, footer }: Props) {
+export default function DeckViewer({ deck, theme, footer, focus, changed = [] }: Props) {
   const [active, setActive] = useState(0);
   const [dir, setDir] = useState<"next" | "prev">("next");
   const [presenting, setPresenting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [seenFocus, setSeenFocus] = useState(focus?.nonce);
   const last = deck.slides.length - 1;
+
+  // Jump to the updated slide when a new revision lands (adjusting state during render).
+  if (focus && focus.nonce !== seenFocus) {
+    const target = Math.max(0, Math.min(focus.slide - 1, last));
+    setSeenFocus(focus.nonce);
+    setDir(target >= active ? "next" : "prev");
+    setActive(target);
+  }
   const slide = deck.slides[Math.min(active, last)];
 
   const go = (target: number) => {
@@ -108,7 +121,7 @@ export default function DeckViewer({ deck, theme, footer }: Props) {
                     i === active
                       ? "border-blue-600 bg-blue-600 text-white"
                       : "border-neutral-300 hover:border-blue-500 hover:text-blue-600 dark:border-neutral-700"
-                  }`}
+                  } ${changed.includes(s.slideNumber) ? "ring-2 ring-emerald-400 ring-offset-1 ring-offset-transparent" : ""}`}
                 >
                   {s.slideNumber}
                 </button>

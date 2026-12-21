@@ -2,7 +2,7 @@ import type { Deck } from "../types";
 import { MSG_SLOW, MSG_TIMEOUT } from "./generate";
 
 export type ReviseResult =
-  | { supported: true; deck: Deck; changed: number[]; message: string }
+  | { supported: true; deck: Deck; changed: number[]; message: string; mode?: "patch" | "global" }
   | { supported: false; message: string; alternative: string | null };
 
 export async function reviseDeck(
