@@ -105,19 +105,44 @@ export function modelChain(): string[] {
 const BUSY_BACKOFF_MS = [2000];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Fast-first chain for small text edits: a flash model, then the primary. */
+export function reviseModelChain(): string[] {
+  const fast = process.env.GEMINI_REVISE_MODEL?.trim() || FALLBACK_MODEL;
+  const main = process.env.GEMINI_MODEL?.trim() || PRIMARY_MODEL;
+  return [fast, main].filter((m, i, all) => all.indexOf(m) === i);
+}
+
+const MIN_ATTEMPT_MS = 6000;
+
+export interface FallbackOptions {
+  /** Models to try in order. Defaults to modelChain(). */
+  models?: string[];
+  /** Absolute time (ms epoch) by which everything must finish. */
+  deadlineAt?: number;
+  /** Cap for a single attempt when a deadline is set. */
+  attemptMs?: number;
+}
+
 /**
  * Runs a task against each configured model until one is available.
  * Transient provider overloads (503/UNAVAILABLE) are retried with a short
  * backoff on the same model, then the next model in the chain is tried.
+ * With a deadline, each attempt gets a bounded timeout and a timeout also
+ * moves on to the next model while time remains.
  */
 export async function withModelFallback<T>(
-  task: (model: string) => Promise<T>,
+  task: (model: string, timeoutMs: number) => Promise<T>,
+  opts: FallbackOptions = {},
 ): Promise<T> {
+  const { deadlineAt, attemptMs = 40_000 } = opts;
+  const remaining = () => (deadlineAt ? deadlineAt - Date.now() : Infinity);
   let failure: DeckError | null = null;
-  for (const model of modelChain()) {
+  for (const model of opts.models ?? modelChain()) {
     for (let attempt = 0; ; attempt++) {
+      if (remaining() < MIN_ATTEMPT_MS) throw failure ?? timeoutError();
+      const timeoutMs = deadlineAt ? Math.min(attemptMs, remaining() - 2000) : 0;
       try {
-        return await task(model);
+        return await task(model, timeoutMs);
       } catch (err) {
         failure = describeGeminiError(err);
         if (failure.kind === "busy" && attempt < BUSY_BACKOFF_MS.length) {
@@ -127,7 +152,8 @@ export async function withModelFallback<T>(
         break;
       }
     }
-    if (!failure?.modelUnavailable) break;
+    const next = failure.modelUnavailable || (deadlineAt !== undefined && failure.kind === "timeout");
+    if (!next) break;
   }
   throw failure ?? new DeckError("Deck generation failed.");
 }

@@ -57,7 +57,9 @@ export default function RevisionBox({ deck, active, onDeckChange, onNotice }: Pr
         setAlt(result.alternative);
         onNotice({
           kind: "info",
-          text: "That change isn't supported yet, but we've saved your note and kept your current slide intact. 🛠️",
+          text: result.alternative
+            ? "That change isn't supported yet, but we've saved your note and kept your current slide intact. 🛠️"
+            : `${result.message || "No slide text needed to change for that note."} ℹ️`,
         });
       }
     } catch (err) {
