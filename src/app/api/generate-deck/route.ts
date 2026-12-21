@@ -11,6 +11,7 @@ import {
   MSG,
   parseError,
   parseModelJson,
+  timeoutError,
   withModelFallback,
 } from "@/lib/gemini";
 import { cleanBullets, cleanMermaid, safeUrl, str } from "@/lib/deckUtils";
@@ -20,6 +21,12 @@ export const runtime = "nodejs";
 // Generation streams progress; a long window avoids timeouts on slower models.
 export const maxDuration = 300;
 const DEADLINE_MS = 270_000;
+/** Give up on a model that sends nothing for this long, then try the next one. */
+const STALL_OVERRIDE = Number(process.env.GEN_STALL_MS) || 0;
+const FIRST_TOKEN_MS = STALL_OVERRIDE || 45_000;
+const IDLE_MS = STALL_OVERRIDE || 40_000;
+const MODEL_BUDGET_MS = 255_000;
+const PRIMARY_ATTEMPT_MS = 140_000;
 
 const MAX_DESCRIPTION_CHARS = 600;
 const rateLimited = createRateLimiter(12);
@@ -183,16 +190,29 @@ async function generateWithModel(
   prompt: string,
   repo: RepoData,
   onProgress: (slidesDone: number) => void,
+  timeoutMs = 0,
 ): Promise<Deck> {
   let lastError: DeckError | null = null;
+  const until = timeoutMs ? Date.now() + timeoutMs : 0;
 
   // One retry covers the occasional malformed or short model response.
   for (let attempt = 0; attempt < 2; attempt++) {
+    const left = until ? until - Date.now() : Infinity;
+    if (left < 8000) throw lastError ?? timeoutError();
+    // Abort a stalled model (no first token / no new chunk) so the fallback can take over.
+    const ctl = new AbortController();
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const arm = (ms: number) => {
+      clearTimeout(idle);
+      idle = setTimeout(() => ctl.abort(), Math.min(ms, left));
+    };
     try {
+      arm(FIRST_TOKEN_MS);
       const stream = await ai.models.generateContentStream({
         model,
         contents: prompt,
         config: {
+          abortSignal: ctl.signal,
           systemInstruction: SYSTEM_INSTRUCTION,
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,
@@ -204,6 +224,7 @@ async function generateWithModel(
       let done = 0;
       let finishReason: string | undefined;
       for await (const chunk of stream) {
+        arm(IDLE_MS);
         text += chunk.text ?? "";
         finishReason = chunk.candidates?.[0]?.finishReason ?? finishReason;
         // mermaidCode is the last property of each slide, so each one marks a finished slide.
@@ -216,9 +237,11 @@ async function generateWithModel(
       if (finishReason && finishReason !== "STOP") throw parseError();
       return normaliseDeck(parseModelJson(text), repo);
     } catch (err) {
-      lastError = describeGeminiError(err);
+      lastError = ctl.signal.aborted ? timeoutError() : describeGeminiError(err);
       // Only malformed output is worth retrying on the same model.
       if (lastError.kind !== "parse") throw lastError;
+    } finally {
+      clearTimeout(idle);
     }
   }
   throw lastError ?? new DeckError("Deck generation failed.");
@@ -288,10 +311,10 @@ export async function POST(request: Request) {
       }, DEADLINE_MS);
       try {
         send({ type: "stage", stage: "drafting" });
-        const deck = await withModelFallback((model) =>
-          generateWithModel(ai, model, prompt, repo, (slides) =>
-            send({ type: "progress", slides }),
-          ),
+        const deck = await withModelFallback(
+          (model, timeoutMs) =>
+            generateWithModel(ai, model, prompt, repo, (slides) => send({ type: "progress", slides }), timeoutMs),
+          { deadlineAt: startedAt + MODEL_BUDGET_MS, attemptMs: PRIMARY_ATTEMPT_MS },
         );
         send({ type: "deck", deck });
       } catch (err) {
