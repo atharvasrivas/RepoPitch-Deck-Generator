@@ -1,5 +1,9 @@
-export const PRIMARY_MODEL = "gemini-4-hydrogen";
-export const FALLBACK_MODEL = "gemini-3.8-flash";
+/**
+ * Stable (GA) Gemini models, tried in order. Each model has its own capacity pool, so a
+ * 503/429 on one often does not affect the next. Override the first with GEMINI_MODEL.
+ */
+export const PRIMARY_MODEL = "gemini-3.8-flash";
+export const FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"] as const;
 
 export type ErrorKind = "timeout" | "rate" | "busy" | "config" | "parse" | "model" | "unknown";
 
@@ -19,6 +23,8 @@ export class DeckError extends Error {
   raw?: string;
   /** True when trying a different model could help. */
   modelUnavailable: boolean;
+  /** HTTP status reported by the provider (0 if unknown), for server logs only. */
+  upstream = 0;
   constructor(message: string, status = 502, modelUnavailable = false, kind: ErrorKind = "unknown") {
     super(message);
     this.name = "DeckError";
@@ -54,6 +60,7 @@ export function logFailure(stage: string, err: unknown, startedAt: number, extra
       stage,
       kind: e.kind,
       status: e.status,
+      upstream: e.upstream,
       ms: Date.now() - startedAt,
       reason: (e.raw ?? (err instanceof Error ? err.message : String(err))).slice(0, 300),
       ...extra,
@@ -64,7 +71,11 @@ export function logFailure(stage: string, err: unknown, startedAt: number, extra
 export function describeGeminiError(err: unknown): DeckError {
   if (err instanceof DeckError) return err;
   const out = classify(err);
-  out.raw = err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? err.message : String(err);
+  out.raw = message;
+  const direct = (err as { status?: unknown })?.status;
+  out.upstream =
+    typeof direct === "number" ? direct : Number(/"code"\s*:\s*(\d{3})/.exec(message)?.[1]) || 0;
   return out;
 }
 
@@ -76,7 +87,7 @@ function classify(err: unknown): DeckError {
       : 0;
 
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(message))
-    return new DeckError(MSG.rate, 429, false, "rate");
+    return new DeckError(MSG.rate, 429, true, "rate");
   if (status === 408 || status === 504 || /timeout|timed out|deadline|aborted|AbortError/i.test(message))
     return timeoutError();
   // Provider overload / transient outage: retry, then try the fallback model.
@@ -96,23 +107,19 @@ function classify(err: unknown): DeckError {
 
 export function modelChain(): string[] {
   const configured = process.env.GEMINI_MODEL?.trim();
-  return [configured || PRIMARY_MODEL, FALLBACK_MODEL].filter(
-    (m, i, all) => all.indexOf(m) === i,
-  );
+  return [configured || PRIMARY_MODEL, ...FALLBACK_MODELS].filter((m, i, all) => all.indexOf(m) === i);
 }
 
-// One quick retry per model keeps total time inside the 270s watchdog.
-const BUSY_BACKOFF_MS = [2000];
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Fast-first chain for small text edits: a flash model, then the primary. */
+/** Edits are small, so an optional fast model goes first, then the standard chain. */
 export function reviseModelChain(): string[] {
-  const fast = process.env.GEMINI_REVISE_MODEL?.trim() || FALLBACK_MODEL;
-  const main = process.env.GEMINI_MODEL?.trim() || PRIMARY_MODEL;
-  return [fast, main].filter((m, i, all) => all.indexOf(m) === i);
+  const fast = process.env.GEMINI_REVISE_MODEL?.trim();
+  return [...(fast ? [fast] : []), ...modelChain()].filter((m, i, all) => all.indexOf(m) === i);
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MIN_ATTEMPT_MS = 6000;
+/** Pause before a second pass over the chain when every model was overloaded. */
+const SECOND_PASS_PAUSE_MS = 3000;
 
 export interface FallbackOptions {
   /** Models to try in order. Defaults to modelChain(). */
@@ -124,36 +131,47 @@ export interface FallbackOptions {
 }
 
 /**
- * Runs a task against each configured model until one is available.
- * Transient provider overloads (503/UNAVAILABLE) are retried with a short
- * backoff on the same model, then the next model in the chain is tried.
- * With a deadline, each attempt gets a bounded timeout and a timeout also
- * moves on to the next model while time remains.
+ * Runs a task against each model in order. A 503/429/404 or a timeout moves straight on
+ * to the next model (no same-model retries). If every model was overloaded and time
+ * remains, the chain is tried once more after a short pause. Each failed attempt is
+ * logged with its model and the provider's status and message (never the API key).
  */
 export async function withModelFallback<T>(
   task: (model: string, timeoutMs: number) => Promise<T>,
   opts: FallbackOptions = {},
 ): Promise<T> {
   const { deadlineAt, attemptMs = 40_000 } = opts;
+  const models = opts.models ?? modelChain();
   const remaining = () => (deadlineAt ? deadlineAt - Date.now() : Infinity);
   let failure: DeckError | null = null;
-  for (const model of opts.models ?? modelChain()) {
-    for (let attempt = 0; ; attempt++) {
+
+  for (let pass = 0; pass < 2; pass++) {
+    let overloaded = true;
+    for (const model of models) {
       if (remaining() < MIN_ATTEMPT_MS) throw failure ?? timeoutError();
       const timeoutMs = deadlineAt ? Math.min(attemptMs, remaining() - 2000) : 0;
       try {
         return await task(model, timeoutMs);
       } catch (err) {
         failure = describeGeminiError(err);
-        if (failure.kind === "busy" && attempt < BUSY_BACKOFF_MS.length) {
-          await sleep(BUSY_BACKOFF_MS[attempt]);
-          continue;
-        }
-        break;
+        console.error(
+          JSON.stringify({
+            event: "model_attempt_failed",
+            model,
+            pass,
+            kind: failure.kind,
+            status: failure.upstream || failure.status,
+            message: (failure.raw ?? "").slice(0, 300),
+          }),
+        );
+        const next =
+          failure.modelUnavailable || (deadlineAt !== undefined && failure.kind === "timeout");
+        if (!next) throw failure;
+        overloaded = overloaded && (failure.kind === "busy" || failure.kind === "rate");
       }
     }
-    const next = failure.modelUnavailable || (deadlineAt !== undefined && failure.kind === "timeout");
-    if (!next) break;
+    if (!overloaded || remaining() < SECOND_PASS_PAUSE_MS + 15_000) break;
+    await sleep(SECOND_PASS_PAUSE_MS);
   }
   throw failure ?? new DeckError("Deck generation failed.");
 }

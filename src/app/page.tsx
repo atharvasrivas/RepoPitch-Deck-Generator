@@ -329,7 +329,7 @@ export default function Home() {
           <button
             type="submit"
             disabled={loading || !repoUrl.trim()}
-            className="rp-lift inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rp-lift inline-flex items-center gap-2 rounded-full bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? (
               <Loader2 size={16} className="animate-spin" aria-hidden="true" />
