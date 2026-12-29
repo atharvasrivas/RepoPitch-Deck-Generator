@@ -1,9 +1,74 @@
+import { ThinkingLevel, type ThinkingConfig } from "@google/genai";
+
 /**
  * Stable (GA) Gemini models, tried in order. Each model has its own capacity pool, so a
  * 503/429 on one often does not affect the next. Override the first with GEMINI_MODEL.
  */
 export const PRIMARY_MODEL = "gemini-3.8-flash";
 export const FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"] as const;
+const REVISE_DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"] as const;
+
+/**
+ * Gemini 3.x models default to medium thinking, which adds 20-45s of silent latency
+ * before the first token on structured JSON tasks. Lowering thinking keeps output
+ * quality high while slashing time-to-first-token and preventing timeouts.
+ * Note: gemini-3.8-flash supports low/medium/high (not minimal); 3.6-flash and
+ * 3.5-flash-lite support minimal/low/medium/high.
+ */
+export function thinkingConfigFor(
+  model: string,
+  mode: "generate" | "revise",
+): ThinkingConfig | undefined {
+  if (!/^gemini-3/i.test(model)) return undefined;
+  if (mode === "revise" && !/^gemini-3\.8/i.test(model)) {
+    return { thinkingLevel: ThinkingLevel.MINIMAL };
+  }
+  return { thinkingLevel: ThinkingLevel.LOW };
+}
+
+/**
+ * Per-instance model cooldown tracker. On Vercel Fluid Compute, warm instances serve
+ * many requests; deprioritising a model that just returned 503/429/404/timeout sends
+ * subsequent requests straight to a healthy model instead of repeating the same failure.
+ */
+const modelCooldownUntil = new Map<string, number>();
+
+const COOLDOWN_MS: Partial<Record<ErrorKind, number>> = {
+  busy: 180_000,
+  rate: 180_000,
+  timeout: 120_000,
+  model: 600_000,
+};
+
+function recordModelFailure(model: string, kind: ErrorKind) {
+  const ms = COOLDOWN_MS[kind];
+  if (ms) modelCooldownUntil.set(model, Date.now() + ms);
+}
+
+function recordModelSuccess(model: string) {
+  modelCooldownUntil.delete(model);
+}
+
+function prioritizeHealthyModels(models: string[]): string[] {
+  const now = Date.now();
+  const healthy: string[] = [];
+  const cooling: { model: string; until: number }[] = [];
+  for (const m of models) {
+    const until = modelCooldownUntil.get(m) ?? 0;
+    if (until > now) {
+      cooling.push({ model: m, until });
+    } else {
+      if (until) modelCooldownUntil.delete(m);
+      healthy.push(m);
+    }
+  }
+  cooling.sort((a, b) => a.until - b.until);
+  return [...healthy, ...cooling.map((c) => c.model)];
+}
+
+export function resetModelHealth() {
+  modelCooldownUntil.clear();
+}
 
 export type ErrorKind = "timeout" | "rate" | "busy" | "config" | "parse" | "model" | "unknown";
 
@@ -110,10 +175,15 @@ export function modelChain(): string[] {
   return [configured || PRIMARY_MODEL, ...FALLBACK_MODELS].filter((m, i, all) => all.indexOf(m) === i);
 }
 
-/** Edits are small, so an optional fast model goes first, then the standard chain. */
+/** Edits are small, so fast, less-contended models go first, then the rest of the chain. */
 export function reviseModelChain(): string[] {
   const fast = process.env.GEMINI_REVISE_MODEL?.trim();
-  return [...(fast ? [fast] : []), ...modelChain()].filter((m, i, all) => all.indexOf(m) === i);
+  const configured = process.env.GEMINI_MODEL?.trim();
+  return [
+    ...(fast ? [fast] : []),
+    ...REVISE_DEFAULT_MODELS,
+    ...(configured ? [configured] : []),
+  ].filter((m, i, all) => all.indexOf(m) === i);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -131,17 +201,18 @@ export interface FallbackOptions {
 }
 
 /**
- * Runs a task against each model in order. A 503/429/404 or a timeout moves straight on
- * to the next model (no same-model retries). If every model was overloaded and time
- * remains, the chain is tried once more after a short pause. Each failed attempt is
- * logged with its model and the provider's status and message (never the API key).
+ * Runs a task against each model in order, prioritising models that have not recently
+ * failed on this instance. A 503/429/404 or a timeout moves straight on to the next
+ * model (no same-model retries). If every model was overloaded and time remains, the
+ * chain is tried once more after a short pause. Each failed attempt is logged with its
+ * model and the provider's status and message (never the API key).
  */
 export async function withModelFallback<T>(
   task: (model: string, timeoutMs: number) => Promise<T>,
   opts: FallbackOptions = {},
 ): Promise<T> {
   const { deadlineAt, attemptMs = 40_000 } = opts;
-  const models = opts.models ?? modelChain();
+  const models = prioritizeHealthyModels(opts.models ?? modelChain());
   const remaining = () => (deadlineAt ? deadlineAt - Date.now() : Infinity);
   let failure: DeckError | null = null;
 
@@ -151,9 +222,12 @@ export async function withModelFallback<T>(
       if (remaining() < MIN_ATTEMPT_MS) throw failure ?? timeoutError();
       const timeoutMs = deadlineAt ? Math.min(attemptMs, remaining() - 2000) : 0;
       try {
-        return await task(model, timeoutMs);
+        const result = await task(model, timeoutMs);
+        recordModelSuccess(model);
+        return result;
       } catch (err) {
         failure = describeGeminiError(err);
+        recordModelFailure(model, failure.kind);
         console.error(
           JSON.stringify({
             event: "model_attempt_failed",

@@ -8,6 +8,8 @@ import {
   parseError,
   parseModelJson,
   reviseModelChain,
+  thinkingConfigFor,
+  timeoutError,
   withModelFallback,
 } from "@/lib/gemini";
 import { cleanBullets, cleanMermaid, str } from "@/lib/deckUtils";
@@ -160,17 +162,22 @@ AUTHOR'S NOTE:
 ${note}`;
       return withModelFallback(
         async (model, timeoutMs): Promise<Record<string, unknown>> => {
+          const ctl = new AbortController();
+          const timer = timeoutMs ? setTimeout(() => ctl.abort(), timeoutMs) : undefined;
           try {
+            const thinkingConfig = thinkingConfigFor(model, "revise");
             const res = await ai.models.generateContent({
               model,
               contents: prompt,
               config: {
+                abortSignal: ctl.signal,
                 httpOptions: { timeout: timeoutMs },
                 maxOutputTokens: 8192,
                 systemInstruction: SYSTEM_INSTRUCTION,
                 responseMimeType: "application/json",
                 responseSchema: SCHEMA,
                 temperature: 0.3,
+                ...(thinkingConfig ? { thinkingConfig } : {}),
               },
             });
             if (res.candidates?.[0]?.finishReason && res.candidates[0].finishReason !== "STOP") throw parseError();
@@ -181,7 +188,9 @@ ${note}`;
             }
             return out;
           } catch (err) {
-            throw describeGeminiError(err);
+            throw ctl.signal.aborted ? timeoutError() : describeGeminiError(err);
+          } finally {
+            clearTimeout(timer);
           }
         },
         { models: reviseModelChain(), deadlineAt, attemptMs: ATTEMPT_MS },

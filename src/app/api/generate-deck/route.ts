@@ -11,6 +11,7 @@ import {
   MSG,
   parseError,
   parseModelJson,
+  thinkingConfigFor,
   timeoutError,
   withModelFallback,
 } from "@/lib/gemini";
@@ -23,10 +24,11 @@ export const maxDuration = 300;
 const DEADLINE_MS = 270_000;
 /** Give up on a model that sends nothing for this long, then try the next one. */
 const STALL_OVERRIDE = Number(process.env.GEN_STALL_MS) || 0;
-const FIRST_TOKEN_MS = STALL_OVERRIDE || 45_000;
-const IDLE_MS = STALL_OVERRIDE || 40_000;
+const FIRST_TOKEN_MS = STALL_OVERRIDE || 30_000;
+const IDLE_MS = STALL_OVERRIDE || 25_000;
 const MODEL_BUDGET_MS = 255_000;
-const PRIMARY_ATTEMPT_MS = 140_000;
+const PRIMARY_ATTEMPT_MS = 90_000;
+const HEARTBEAT_MS = 8_000;
 
 const MAX_DESCRIPTION_CHARS = 600;
 const rateLimited = createRateLimiter(12);
@@ -208,6 +210,7 @@ async function generateWithModel(
     };
     try {
       arm(FIRST_TOKEN_MS);
+      const thinkingConfig = thinkingConfigFor(model, "generate");
       const stream = await ai.models.generateContentStream({
         model,
         contents: prompt,
@@ -218,6 +221,7 @@ async function generateWithModel(
           responseSchema: RESPONSE_SCHEMA,
           temperature: 0.4,
           maxOutputTokens: 16384,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       });
       let text = "";
@@ -298,36 +302,72 @@ export async function POST(request: Request) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (event: Record<string, unknown>) =>
-        controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      let closed = false;
+      const send = (event: Record<string, unknown>) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        } catch {
+          closed = true;
+        }
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {}
+      };
       const startedAt = Date.now();
+      let maxSlides = 0;
+      // Keep the chunked stream warm through proxies while a model thinks or fails over.
+      const heartbeat = setInterval(() => send({ type: "ping" }), HEARTBEAT_MS);
       // If the platform limit is lower than expected, say so instead of dying silently.
       const watchdog = setTimeout(() => {
         logFailure("generate", new Error("watchdog deadline reached"), startedAt, { model: "n/a" });
-        try {
-          send({ type: "error", error: MSG.timeout, status: 504 });
-          controller.close();
-        } catch {}
+        send({ type: "error", error: MSG.timeout, status: 504 });
+        close();
       }, DEADLINE_MS);
       try {
         send({ type: "stage", stage: "drafting" });
+        let winningModel = "";
         const deck = await withModelFallback(
-          (model, timeoutMs) =>
-            generateWithModel(ai, model, prompt, repo, (slides) => send({ type: "progress", slides }), timeoutMs),
+          async (model, timeoutMs) => {
+            const result = await generateWithModel(
+              ai,
+              model,
+              prompt,
+              repo,
+              (slides) => {
+                if (slides > maxSlides) {
+                  maxSlides = slides;
+                  send({ type: "progress", slides });
+                }
+              },
+              timeoutMs,
+            );
+            winningModel = model;
+            return result;
+          },
           { deadlineAt: startedAt + MODEL_BUDGET_MS, attemptMs: PRIMARY_ATTEMPT_MS },
+        );
+        console.info(
+          JSON.stringify({
+            event: "generate_ok",
+            model: winningModel,
+            ms: Date.now() - startedAt,
+            repo: repo.url,
+          }),
         );
         send({ type: "deck", deck });
       } catch (err) {
         const e = describeGeminiError(err);
         logFailure("generate", err, startedAt, { repo: repo.url });
-        try {
-          send({ type: "error", error: e.message, status: e.status });
-        } catch {}
+        send({ type: "error", error: e.message, status: e.status });
       } finally {
+        clearInterval(heartbeat);
         clearTimeout(watchdog);
-        try {
-          controller.close();
-        } catch {}
+        close();
       }
     },
   });

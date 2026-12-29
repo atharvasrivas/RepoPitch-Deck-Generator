@@ -29,10 +29,14 @@ export async function decodeShare(payload: string): Promise<{ deck: Deck; themeI
   }
 }
 
-/** Short /d/<id> link when Supabase is configured; otherwise a self-contained /d#<data> link. */
+/** Short /d/<id> link when Supabase is configured; falls back to self-contained /d#<data>. */
 export async function createShareUrl(deck: Deck, themeId: ThemeId): Promise<string> {
-  const id = await backend.createShare(deck, themeId);
-  if (id) return `${window.location.origin}/d/${id}`;
+  try {
+    const id = await backend.createShare(deck, themeId);
+    if (id) return `${window.location.origin}/d/${id}`;
+  } catch {
+    // Fall back to a self-contained link if the database is temporarily unavailable.
+  }
   return `${window.location.origin}/d#${await encodeShare(deck, themeId)}`;
 }
 
