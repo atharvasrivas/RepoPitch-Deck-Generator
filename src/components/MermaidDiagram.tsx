@@ -42,6 +42,23 @@ function drawIn(container: HTMLElement) {
   });
 }
 
+/** Ensures a Mermaid SVG scales proportionally inside its box without overflowing. */
+function fitSvg(svg: string): string {
+  return svg.replace(/<svg([^>]*)>/, (_m, attrs: string) => {
+    const cleaned = attrs
+      .replace(/\s(width|height|preserveAspectRatio)="[^"]*"/gi, "")
+      .replace(/\sstyle="([^"]*)"/i, (_s, styles: string) => {
+        const filtered = styles
+          .split(";")
+          .map((part) => part.trim())
+          .filter((part) => part && !/^(max-)?(width|height)\s*:/i.test(part))
+          .join("; ");
+        return filtered ? ` style="${filtered}"` : "";
+      });
+    return `<svg${cleaned} width="100%" height="100%" preserveAspectRatio="xMidYMid meet">`;
+  });
+}
+
 export default function MermaidDiagram({ code, theme, animate = false }: Props) {
   const key = `${theme.id}\n${code ?? ""}`;
   const [result, setResult] = useState<{ key: string; svg: string | null } | null>(
@@ -54,7 +71,7 @@ export default function MermaidDiagram({ code, theme, animate = false }: Props) 
     let cancelled = false;
     renderMermaid(code, theme)
       .then(({ svg }) => {
-        if (!cancelled) setResult({ key, svg });
+        if (!cancelled) setResult({ key, svg: fitSvg(svg) });
       })
       .catch(() => {
         if (!cancelled) setResult({ key, svg: null });
@@ -108,7 +125,7 @@ export default function MermaidDiagram({ code, theme, animate = false }: Props) 
   return (
     <div
       ref={holder}
-      className="flex h-full w-full items-center justify-center [&>svg]:h-auto [&>svg]:max-h-full [&>svg]:w-auto [&>svg]:max-w-full"
+      className="flex h-full w-full items-center justify-center overflow-hidden [&>svg]:h-full [&>svg]:max-h-full [&>svg]:w-full [&>svg]:max-w-full"
       role="img"
       aria-label="Diagram"
       // The SVG comes from mermaid with securityLevel "strict".

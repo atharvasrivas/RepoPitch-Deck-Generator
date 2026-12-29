@@ -149,7 +149,7 @@ export default function SlideCanvas({
           </p>
         </div>
       ) : (
-        <div className="relative flex h-full flex-col px-[6cqw] pb-[4.5cqw] pt-[4.2cqw]">
+        <div className="relative flex h-full flex-col px-[6cqw] pb-[5.2cqw] pt-[4.6cqw]">
           <h2
             className="font-bold leading-tight"
             style={{ ...headingStyle, fontSize: "3.4cqw" }}
@@ -221,7 +221,7 @@ export default function SlideCanvas({
 
             {hasDiagram && (
               <div
-                className={`rp-card min-w-0 flex-1 rounded-[1cqw] p-[1.5cqw] ${
+                className={`rp-card min-w-0 flex-1 overflow-hidden rounded-[1cqw] p-[2cqw] ${
                   animate ? "rp-fade-up" : ""
                 }`}
                 style={{
@@ -242,11 +242,11 @@ export default function SlideCanvas({
       )}
 
       <div
-        className="absolute bottom-[1.6cqw] left-[6cqw] right-[4cqw] flex justify-between"
+        className="absolute bottom-[1.6cqw] left-[6cqw] right-[6cqw] flex items-center justify-between"
         style={{ fontSize: "1.1cqw", color: `#${c.muted}` }}
       >
-        <span>{deck.title}</span>
-        <span>
+        <span className="truncate">{deck.title}</span>
+        <span className="shrink-0 tabular-nums">
           {n} / {total}
         </span>
       </div>

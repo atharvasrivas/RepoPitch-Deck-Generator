@@ -109,7 +109,7 @@ export default function DeckViewer({ deck, theme, footer, focus, changed = [] }:
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
 
-          <ol className="flex items-center gap-1.5" aria-label="Slides">
+          <ol className="flex flex-wrap items-center gap-1.5" aria-label="Slides">
             {deck.slides.map((s, i) => (
               <li key={s.slideNumber} className="group relative">
                 <button
@@ -117,7 +117,7 @@ export default function DeckViewer({ deck, theme, footer, focus, changed = [] }:
                   onClick={() => go(i)}
                   aria-current={i === active ? "step" : undefined}
                   aria-label={`Slide ${s.slideNumber}: ${s.heading}`}
-                  className={`h-8 w-8 rounded-full border text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-blue-500 ${
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-full border text-sm font-medium tabular-nums transition focus-visible:outline-2 focus-visible:outline-blue-500 ${
                     i === active
                       ? "border-blue-600 bg-blue-600 text-white"
                       : "border-neutral-300 hover:border-blue-500 hover:text-blue-600 dark:border-neutral-700"

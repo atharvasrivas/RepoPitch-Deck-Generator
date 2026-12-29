@@ -432,13 +432,15 @@ const AA_CSS = `
 .aa-root :where(*){box-sizing:border-box}
 .aa-root ::selection{background:var(--aa-blue);color:var(--aa-paper)}
 .aa-root :focus-visible{outline:2px solid var(--aa-blue);outline-offset:3px}
-/* In the base layer so Tailwind utilities (the generator form's buttons) can still override it */
-@layer base{.aa-root :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit;letter-spacing:inherit}}
+/* In the base layer so Tailwind utilities (forms, deck viewer, slides) can override element resets */
+@layer base{
+.aa-root :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit;letter-spacing:inherit}
 .aa-root :where(a){color:inherit;text-decoration:none}
 .aa-root :where(svg){display:block;max-width:none;flex:none}
 .aa-root :where(canvas){display:block;max-width:none}
 .aa-root :where(h1,h2,h3,h4,p,ul,ol,li,dl,dd,figure){margin:0;padding:0;font-size:inherit;font-weight:inherit;list-style:none}
 .aa-root :where(input){font:inherit;color:inherit;margin:0}
+}
 .aa-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .aa-shell{width:100%;container-type:inline-size;position:relative}
 .aa-in{width:100%;max-width:var(--aa-max,1240px);margin:0 auto;padding:0 clamp(16px,4cqi,48px)}
